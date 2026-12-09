@@ -23,6 +23,8 @@ export interface GameConfig {
   /** One survivor is created per name. */
   survivorNames: readonly string[];
   maxHealth: number;
+  /** Survivors at or below this health are too weak to work (but still eat). */
+  weakHealth: number;
 
   // --- goal ---------------------------------------------------------------
   /** Raft points needed to win. */
@@ -61,23 +63,27 @@ export interface GameConfig {
 }
 
 /**
- * Default tuning. See docs/DESIGN.md for the math behind these numbers.
+ * Default tuning, chosen with the balance bots in src/lib/balance.test.ts:
+ * a perfect bot wins ~93% (avg. day ~32 = about 2:40), a bot that clicks half
+ * as often wins ~43%, and bots that skip food or skip clicking almost never
+ * win. See docs/DESIGN.md for the reasoning.
  * `as const satisfies` keeps the literal values while still checking the shape.
  */
 export const DEFAULT_CONFIG = {
   dayLengthMs: 5000,
   daysToEscape: 40,
 
-  startingFood: 8,
+  startingFood: 16,
   startingWood: 0,
   survivorNames: ['Marina', 'Finn', 'Coral', 'Jonah'],
   maxHealth: 3,
+  weakHealth: 1,
 
-  raftGoal: 120,
+  raftGoal: 140,
 
-  foodPerSurvivor: 1,
+  foodPerSurvivor: 2,
   woodcutterWood: 3,
-  foragerFood: 2,
+  foragerFood: 5,
   builderRate: 2,
 
   clicksPerDay: 2,
@@ -87,8 +93,8 @@ export const DEFAULT_CONFIG = {
 
   eventChance: 0.3,
   eventGraceDays: 3,
-  stormDamage: 10,
-  crateFood: 6,
+  stormDamage: 15,
+  crateFood: 10,
   crateWood: 4,
   feverDays: 3,
   termiteLoss: 0.3,

@@ -16,9 +16,9 @@ Central tension: **food vs. wood.** Every hand on food is a hand off the raft.
 ## Resources
 | Resource | Start | Gained by | Spent by |
 |---|---|---|---|
-| Food | 8 | Foragers, Farm "Gather", crates | 1 per survivor per day |
+| Food | 16 | Foragers, Farm "Gather", crates | 2 per survivor per day |
 | Wood | 0 | Woodcutters, Forest "Chop", crates | Builders, Harbor "Hammer" |
-| Raft | 0 / 120 | Builders, "Hammer" | Storms |
+| Raft | 0 / 140 | Builders, "Hammer" | Storms |
 
 ## Survivors & jobs
 Survivor: `name`, `job`, `health` (0–3), optional `sickDaysLeft`.
@@ -27,10 +27,10 @@ Survivor: `name`, `job`, `health` (0–3), optional `sickDaysLeft`.
 |---|---|---|
 | Idle | — | nothing |
 | Woodcutter | Forest | +3 wood |
-| Forager | Farm | +2 food |
+| Forager | Farm | +5 food |
 | Builder | Harbor | up to 2 wood → +2 raft |
 
-**Hunger:** if food runs short, unfed survivors lose 1 health; fed survivors regain 1 (max 3). Health 0 = dead.
+**Hunger:** if food runs short, the weakest eat first and unfed survivors lose 1 health. Everyone heals 1 (max 3) only on days the *whole camp* eats. At health 1 a survivor is **too weak to work**; at 0 they die.
 
 ## Islands
 | Island | Framework | Directive | Player action | Reacts to |
@@ -46,19 +46,28 @@ From day 4, 30% chance per day of one event. Seeded RNG: `?seed=123` replays a r
 
 | Event | Effect |
 |---|---|
-| Storm | raft −10 |
-| Supply crate | +6 food, +4 wood |
+| Storm | raft −15 |
+| Supply crate | +10 food, +4 wood |
 | Fever | a working survivor can't work for 3 days (still eats) |
 | Termites | wood −30% |
 | Calm seas | builders ×2 today |
 | Castaway | a 5th survivor joins (once per run) |
 
-## Balance (starting values)
-Reference strategy: 1 woodcutter, 1 forager, 2 builders, 2 clicks/day per island.
-- Food: 2 + 2 = 4/day vs 4 eaten → break-even; any fever bites.
-- Raft: wood income 3 + 2 = 5/day → ~5 raft/day → 120/5 = 24 days, + ~2 storms → ~day 30. ~10 days slack.
-- Run length: wins around day 28–36 ≈ 2:20–3:00; a full 40 days = 3:20.
-- Verified by a Vitest "bot" that plays many seeded runs: most should win, a real share should lose.
+## Balance (tuned with bots)
+`src/lib/balance.test.ts` plays 300 seeded runs per strategy:
+
+| Bot | Plays like | Win rate | Avg. win day |
+|---|---|---|---|
+| attentive | feeds the camp, clicks every day | ~93% | ~32 (≈ 2:40) |
+| sloppy | same, but clicks every other day | ~43% | ~36 |
+| no clicks | never presses island buttons | ~0% | — |
+| greedy | never assigns a forager | ~1% | — |
+
+Why these numbers: 4 survivors eat 8/day; a forager makes 5 and Gather adds 2, so feeding everyone takes **2 foragers** (surplus) or **1 forager + luck** (deficit). That is the core decision every few days. The two remaining hands build ~4–5 raft/day, so 140 raft (+ storms) lands right around day 30–36 of 40.
+
+Two balance bugs found by the bots and fixed:
+1. When every *fed* survivor healed, "weakest eats first" made half rations sustainable forever. Now healing needs a full camp meal.
+2. With cheap food, two survivors fed by clicks built almost as fast as four. Fixed by doubling food cost (2/day, forager 5) and adding "too weak to work".
 
 ## State placement
 - **Local component state:** animation flags, hover, transient UI.
