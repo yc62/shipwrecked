@@ -1,0 +1,35 @@
+{
+  "name": "shipwrecked",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/react": "^7.1.9",
+    "@astrojs/svelte": "^9.1.6",
+    "@astrojs/vue": "^7.1.6",
+    "@nanostores/react": "^2.0.1",
+    "@nanostores/vue": "^1.1.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "astro": "^7.4.14",
+    "nanostores": "^1.5.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svelte": "^5.60.2",
+    "typescript": "^6.0.3",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  // "strict" turns on strictNullChecks, noImplicitAny, etc. so every variable,
+  // parameter and return value is type-checked by `astro check`.
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"],
+  "compilerOptions": {
+    // React is the only JSX framework here (Vue and Svelte use their own
+    // single-file-component formats), so JSX can safely default to React.
+    "jsx": "react-jsx",
+    "jsxImportSource": "react"
+  }
+}

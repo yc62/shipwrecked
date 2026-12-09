@@ -1,0 +1,22 @@
+---
+// Phase 1 placeholder page: one island per framework, each with a different
+// client directive. The real page (HUD, controls, props) arrives in phase 4.
+import ForestIsland from '../components/ForestIsland.tsx';
+import FarmIsland from '../components/FarmIsland.vue';
+import HarborIsland from '../components/HarborIsland.svelte';
+import { DEFAULT_CONFIG } from '../config';
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shipwrecked</title>
+  </head>
+  <body>
+    <h1>Shipwrecked</h1>
+    <p>Escape within {DEFAULT_CONFIG.daysToEscape} days.</p>
+    <ForestIsland client:load />
+    <FarmIsland client:visible />
+    <HarborIsland client:idle />
+  </body>
+</html>
