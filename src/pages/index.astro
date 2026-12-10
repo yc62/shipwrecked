@@ -1,10 +1,14 @@
 ---
-// Phase 1 placeholder page: one island per framework, each with a different
-// client directive. The real page (HUD, controls, props) arrives in phase 4.
+// PHASE 3 TEST PAGE: just enough to drive the islands. The real page (HUD,
+// styled controls, event log, live status) replaces this in phase 4.
 import ForestIsland from '../components/ForestIsland.tsx';
 import FarmIsland from '../components/FarmIsland.vue';
 import HarborIsland from '../components/HarborIsland.svelte';
 import { DEFAULT_CONFIG } from '../config';
+import type { GameConfig } from '../config';
+import '../styles/theme.css';
+
+const config: GameConfig = { ...DEFAULT_CONFIG };
 ---
 <html lang="en">
   <head>
@@ -12,11 +16,41 @@ import { DEFAULT_CONFIG } from '../config';
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Shipwrecked</title>
   </head>
-  <body>
-    <h1>Shipwrecked</h1>
-    <p>Escape within {DEFAULT_CONFIG.daysToEscape} days.</p>
-    <ForestIsland client:load />
-    <FarmIsland client:visible />
-    <HarborIsland client:idle />
+  <body style="background:#9fd8e6;font-family:system-ui;padding:1rem;max-width:1200px;margin:auto">
+    <h1>Shipwrecked (phase 3 test page)</h1>
+    <p>
+      <button id="play">Play</button>
+      <button id="pause">Pause</button>
+      <button id="restart">Restart</button>
+      <span id="debug"></span>
+    </p>
+    <div style="display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
+      <ForestIsland client:load config={config} />
+      <FarmIsland client:visible config={config} />
+      <HarborIsland client:idle config={config} />
+    </div>
+    <div id="config" data-config={JSON.stringify(config)} hidden></div>
+    <script>
+      import { initGame } from '../lib/game';
+      import { parseSeed } from '../lib/rng';
+      import { gameEvents } from '../lib/events';
+      import { $game } from '../stores/game';
+      import type { GameConfig } from '../config';
+
+      const raw: string = document.getElementById('config')?.dataset.config ?? '{}';
+      const game = initGame({
+        config: JSON.parse(raw) as GameConfig,
+        seed: parseSeed(window.location.search),
+        storage: window.localStorage,
+      });
+      document.getElementById('play')?.addEventListener('click', (): void => game.play());
+      document.getElementById('pause')?.addEventListener('click', (): void => game.pause());
+      document.getElementById('restart')?.addEventListener('click', (): void => game.restart());
+      const debug: HTMLElement | null = document.getElementById('debug');
+      $game.subscribe((g): void => {
+        if (debug) debug.textContent = `day ${g.day} · ${g.status} · food ${g.food} · wood ${g.wood} · raft ${g.raft}`;
+      });
+      gameEvents.subscribe((e): void => console.log(`[event] day ${e.day}: ${e.message}`));
+    </script>
   </body>
 </html>

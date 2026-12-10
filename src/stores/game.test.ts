@@ -10,7 +10,10 @@ import {
   $game,
   $jobCounts,
   $raftPct,
+  $foodBalance,
+  $raftPerDay,
   assignJob,
+  configureGame,
   doAction,
 } from './game';
 
@@ -51,5 +54,40 @@ describe('stores', () => {
     });
     doAction('hammer');
     expect(seen).toEqual(['won']);
+  });
+});
+
+describe('configureGame', () => {
+  it('force resets the game with a new config', () => {
+    configureGame({ ...DEFAULT_CONFIG, startingFood: 99 }, true);
+    expect($game.get().food).toBe(99);
+    configureGame(DEFAULT_CONFIG, true);
+    expect($game.get().food).toBe(DEFAULT_CONFIG.startingFood);
+  });
+});
+
+describe('forecast stores', () => {
+  beforeEach((): void => configureGame(DEFAULT_CONFIG, true));
+
+  it('$foodBalance counts only foragers who can work', () => {
+    assignJob(1, 'forager');
+    assignJob(2, 'forager');
+    const eaten: number = 4 * DEFAULT_CONFIG.foodPerSurvivor;
+    expect($foodBalance.get()).toBe(2 * DEFAULT_CONFIG.foragerFood - eaten);
+    $game.set({
+      ...$game.get(),
+      survivors: $game.get().survivors.map((s) => (s.id === 1 ? { ...s, sickDaysLeft: 2 } : s)),
+    });
+    expect($foodBalance.get()).toBe(DEFAULT_CONFIG.foragerFood - eaten);
+  });
+
+  it('$raftPerDay is limited by wood', () => {
+    assignJob(1, 'builder');
+    assignJob(2, 'builder');
+    expect($raftPerDay.get()).toBe(0); // no wood yet
+    $game.set({ ...$game.get(), wood: 3 });
+    expect($raftPerDay.get()).toBe(3);
+    $game.set({ ...$game.get(), wood: 50 });
+    expect($raftPerDay.get()).toBe(2 * DEFAULT_CONFIG.builderRate);
   });
 });

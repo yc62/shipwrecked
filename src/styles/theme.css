@@ -1,0 +1,191 @@
+/*
+ * Global theme shared by the page and all three islands.
+ * Islands use these classes and variables so React, Vue and Svelte look like
+ * ONE game. Each island keeps only its own special effects in local styles.
+ */
+:root {
+  --sand: #f7e9c6;
+  --sand-dark: #e9d29c;
+  --wood: #7a4b2a;
+  --wood-light: #b07a4f;
+  --jungle: #2f6b3a;
+  --jungle-light: #5aa05f;
+  --ocean: #155e78;
+  --ocean-light: #3fa7c4;
+  --foam: #e8f7fb;
+  --sun: #f2b544;
+  --coral: #e2553f;
+  --ink: #2b2118;
+  --ink-soft: #6b5a48;
+
+  --radius: 18px;
+  --shadow: 0 6px 0 rgb(0 0 0 / 0.18), 0 12px 24px rgb(0 0 0 / 0.15);
+  --font-display: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --font-body: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ---------- island cards ---------- */
+.island-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.1rem 1.1rem 1.3rem;
+  border-radius: var(--radius);
+  background: var(--sand);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  border: 3px solid var(--sand-dark);
+  font-family: var(--font-body);
+}
+
+.island-card h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.island-card .framework-tag {
+  margin-left: auto;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.08);
+  color: var(--ink-soft);
+}
+
+.island-card .subtitle {
+  margin: -0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- resource pills ---------- */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 12px;
+  background: #fff8e6;
+  border: 2px solid var(--sand-dark);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat small {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.stat.good {
+  border-color: var(--jungle-light);
+}
+
+.stat.warn {
+  border-color: var(--sun);
+  background: #fff1cf;
+}
+
+.stat.danger {
+  border-color: var(--coral);
+  background: #ffe3dc;
+  color: #8f2414;
+}
+
+/* ---------- big chunky action buttons ---------- */
+.action-btn {
+  appearance: none;
+  border: none;
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  font: 700 1.05rem var(--font-display);
+  color: #fff;
+  background: var(--btn-color, var(--ocean));
+  box-shadow: 0 5px 0 var(--btn-shadow, #0c3d4f);
+  cursor: pointer;
+  transition: transform 80ms ease, box-shadow 80ms ease, filter 120ms ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  touch-action: manipulation;
+}
+
+.action-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.action-btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--btn-shadow, #0c3d4f);
+}
+
+.action-btn:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.7) opacity(0.6);
+}
+
+.action-btn:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 3px;
+}
+
+/* colour variants: one per island */
+.btn-jungle { --btn-color: var(--jungle); --btn-shadow: #173d1e; }
+.btn-coconut { --btn-color: #c0702f; --btn-shadow: #6e3a12; }
+.btn-ocean { --btn-color: var(--ocean); --btn-shadow: #0c3d4f; }
+
+/* "2 left today" dots under action buttons */
+.clicks-left {
+  display: flex;
+  gap: 0.3rem;
+  justify-content: center;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* ---------- shared feedback animations ---------- */
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px) rotate(-1deg); }
+  40% { transform: translateX(6px) rotate(1deg); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@keyframes glow {
+  0%, 100% { box-shadow: var(--shadow); }
+  50% { box-shadow: 0 0 0 6px var(--glow-color, var(--sun)), var(--shadow); }
+}
+
+@keyframes float-up {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-36px); }
+}
+
+.shake { animation: shake 450ms ease; }
+.pop { animation: pop 350ms ease; }
+.glow { animation: glow 900ms ease 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .shake, .pop, .glow { animation: none; }
+}

@@ -8,6 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
+    "typecheck": "astro check && svelte-check --tsconfig ./tsconfig.json --threshold warning && vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "astro": "astro"
@@ -30,6 +31,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "vitest": "^5.1.2"
+    "svelte-check": "^4.7.9",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
   }
 }

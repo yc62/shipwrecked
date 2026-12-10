@@ -19,7 +19,7 @@ import { createRng, randomSeed } from './rng';
 import type { Rng } from './rng';
 import * as rules from './rules';
 import type { GameStatus } from './types';
-import { $bestRun, $config, $game, $status, commit } from '../stores/game';
+import { $bestRun, $game, $status, commit, configureGame } from '../stores/game';
 
 // ---------------------------------------------------------------------------
 // Persisted state: best run in localStorage
@@ -115,9 +115,8 @@ export const createGameController = (options: GameControllerOptions): GameContro
     if (status === 'won') recordWin();
   });
 
-  // Start from a clean slate with this page's config.
-  $config.set(config);
-  $game.set(rules.createInitialState(config));
+  // Load the page's config, unless an island already did (see configureGame).
+  configureGame(config);
   $bestRun.set(loadBestRun(storage));
 
   return {

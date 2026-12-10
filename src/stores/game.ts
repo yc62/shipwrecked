@@ -29,7 +29,7 @@ import type { ClickAction, GameEvent, GameState, GameStatus, Job, StepResult, Su
 // 1. Source of truth
 // ---------------------------------------------------------------------------
 
-/** The tuning in use. The game controller sets it from page props on startup. */
+/** The tuning in use. Set from the page's build-time props by `configureGame`. */
 export const $config: WritableAtom<GameConfig> = atom<GameConfig>(DEFAULT_CONFIG);
 
 /** The whole game. Replaced (never mutated) on every change. */
@@ -37,6 +37,30 @@ export const $game: WritableAtom<GameState> = atom<GameState>(rules.createInitia
 
 /** Persisted state: fewest days to escape, loaded from localStorage by the controller. */
 export const $bestRun: WritableAtom<number | null> = atom<number | null>(null);
+
+/**
+ * Puts the page's build-time config into the stores.
+ *
+ * The tricky part: every island receives the same `config` prop from the
+ * .astro frontmatter and calls this BEFORE reading any store, and so does the
+ * game controller. Whoever runs first on the client wins; later calls are
+ * no-ops, so a job you assign before the controller starts is not wiped out.
+ *
+ * Why not let only the controller do it? Hydration order is not guaranteed.
+ * If an island rendered before the controller ran, it would show
+ * DEFAULT_CONFIG values that don't match the server HTML (built with the page
+ * config), and the framework would report a hydration mismatch.
+ *
+ * On the server (`import.meta.env.SSR`) there is no game in progress, so each
+ * render configures from scratch. `force` lets tests reset between cases.
+ */
+let configured: boolean = false;
+export const configureGame = (config: GameConfig, force: boolean = false): void => {
+  if (configured && !force && !import.meta.env.SSR) return;
+  configured = true;
+  $config.set(config);
+  $game.set(rules.createInitialState(config));
+};
 
 // ---------------------------------------------------------------------------
 // 2. Fine-grained derived stores
@@ -80,6 +104,27 @@ export const $daysOfFood: ReadableAtom<number> = computed(
 export const $raftPct: ReadableAtom<number> = computed(
   [$raft, $config],
   (raft: number, config: GameConfig): number => Math.min(100, Math.round((raft / config.raftGoal) * 100)),
+);
+
+/** Alive, not sick, not weak survivors per job: who will actually produce today. */
+export const $workers: ReadableAtom<Record<Job, number>> = computed(
+  [$survivors, $config],
+  (survivors: Survivor[], config: GameConfig): Record<Job, number> =>
+    rules.countJobs(survivors.filter((survivor: Survivor): boolean => rules.canWork(survivor, config))),
+);
+
+/** Forecast: food gained minus food eaten per day, from jobs alone (no clicks). */
+export const $foodBalance: ReadableAtom<number> = computed(
+  [$workers, $foodPerDay, $config],
+  (workers: Record<Job, number>, eaten: number, config: GameConfig): number =>
+    workers.forager * config.foragerFood - eaten,
+);
+
+/** Forecast: raft built per day by builders, limited by wood on hand + wood cut today. */
+export const $raftPerDay: ReadableAtom<number> = computed(
+  [$workers, $wood, $config],
+  (workers: Record<Job, number>, wood: number, config: GameConfig): number =>
+    Math.min(workers.builder * config.builderRate, wood + workers.woodcutter * config.woodcutterWood),
 );
 
 export const $isPlaying: ReadableAtom<boolean> = computed($status, (status: GameStatus): boolean => status === 'playing');

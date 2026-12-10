@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../config';
 import type { GameConfig } from '../config';
-import { $bestRun, $game, assignJob } from '../stores/game';
+import { $bestRun, $game, assignJob, configureGame } from '../stores/game';
 import { gameEvents } from './events';
 import {
   BEST_RUN_KEY,
@@ -33,6 +33,7 @@ const fakeStorage = (initial: Record<string, string> = {}): FakeStorage => {
 describe('game controller (the clock)', () => {
   let game: GameController | null = null;
   const start = (config: GameConfig = quiet, storage: KeyValueStorage | null = null): GameController => {
+    configureGame(config, true); // fresh state for every test
     game = createGameController({ config, seed: 1, storage });
     return game;
   };
