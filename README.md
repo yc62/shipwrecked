@@ -1,85 +1,62 @@
 # 🏝️ Shipwrecked
 
-An island survival game built with **Astro Islands**: three islands, three UI frameworks, one shared game.
+**Live game:** https://YOUR-PROJECT.vercel.app  <!-- TODO: replace with your Vercel URL after deploying -->
 
-**Play it:** https://YOUR-PROJECT.vercel.app  <!-- TODO: replace after deploying -->
+## Build and run locally
 
----
-
-## The game
-
-A ship has wrecked. Four survivors wash ashore across three islands, and the monsoon arrives in **40 days**.
-
-- Assign each survivor a job: 🪓 **wood**, 🍌 **food** or 🔨 **raft**.
-- Everyone eats every day. Hungry survivors get weak, then die.
-- Each island has a button you can press twice a day: **Chop**, **Gather**, **Hammer**.
-- Storms, supply crates, fevers, termites, calm seas and a stray castaway make every run different.
-- **Win:** finish the 140-plank raft. **Lose:** everyone starves, or the monsoon arrives first.
-
-A typical run lasts about 3 minutes. Press <kbd>Space</kbd> to play or pause and <kbd>R</kbd> to restart. Add `?seed=123` to the URL to replay the same run.
-
-## Islands
-
-| Island | Framework | Directive | Why this directive | Player job |
-|---|---|---|---|---|
-| 🌲 Forest | React | `client:load` | Needed immediately: you plan jobs before pressing Play | Assign jobs, chop wood |
-| 🌴 Farm | Vue 3 | `client:visible` | Below the fold on phones; load its JS only when seen | Gather food, watch the food supply |
-| ⚓ Harbor | Svelte 5 | `client:idle` | Important, but not needed on the first frame | Hammer planks, track the raft and monsoon |
-
-The **page itself** (`src/pages/index.astro`) is not an island. It shows a live HUD, the Play/Pause/Restart controls, a captain's log and the win/lose dialog, all driven by its own `<script>`.
-
-Shared state lives in **nanostores** (`src/stores/`). One-off events (storms, wins) go through a hand-written **Subject/Observer** (`src/lib/events.ts`). The game loop is plain TypeScript (`src/lib/game.ts`), and the rules are pure functions (`src/lib/rules.ts`) with Vitest tests. See [`NOTES.md`](NOTES.md) for a guided code tour and [`docs/DESIGN.md`](docs/DESIGN.md) for the design and balance notes.
-
-## Run it locally
-
-Requires **Node 24** (Astro needs at least 22.23.4; `engines` pins 24.x for Vercel).
+Requires **Node 24** (Astro 7 needs at least 22.23.4; `package.json` pins `24.x` for Vercel).
 
 ```bash
 npm install
-npm run dev        # http://localhost:4321
+npm run dev          # dev server at http://localhost:4321
+npm run build        # static production build into dist/
+npm run preview      # serve the production build locally
+npx astro check      # type-check .astro and .ts files (0 errors)
+npm run typecheck    # astro check + svelte-check + vue-tsc
+npm test             # Vitest: rules, event bus, stores, game clock, balance bots
 ```
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | Dev server with hot reload |
-| `npm run build` | Static production build into `dist/` |
-| `npm run preview` | Serve the production build locally |
-| `npm test` | Vitest: rules, event bus, stores, game clock, balance bots |
-| `npx astro check` | Type-check `.astro` and `.ts` files |
-| `npm run typecheck` | `astro check`, `svelte-check` and `vue-tsc` together |
+## The game
 
-## Deploy (Vercel)
+A ship has wrecked and four survivors wash ashore across three islands. The monsoon arrives on day 20, so they must build a 140-plank raft before then. The game waits until you press **Play**. In the **Forest** you give each survivor a job (wood, food or raft); after that, jobs produce automatically every day. Each day lasts 10 seconds, and at the end of it everyone eats 1 food. Anyone who goes hungry leaves the camp. Each island also has one button you can click to help: *Chop wood* (Forest), *Gather food* (Farm) and *Hammer* a plank (Harbor). A short refill bar shows when a button works again. From day 3 a random event may hit: a storm tears planks off the raft, a supply crate washes up, or a worker catches a fever. The captain's log sums up every day ("Day 3: food 8 → 7 (−1) · …"). You **win** by finishing the raft and **lose** if everyone leaves or the monsoon arrives first. You can pause at any time (<kbd>Space</kbd>) or restart (<kbd>R</kbd>), and `?seed=123` in the URL replays the same run.
 
-The site is fully static, so no adapter is needed.
+## Islands
 
-1. Push this repository to GitHub.
-2. On [vercel.com](https://vercel.com), choose **Add New… → Project** and import the repository.
-3. Vercel detects **Astro**. Keep the defaults: build command `npm run build`, output directory `dist`.
-4. Under **Settings → Build & Deployment → Node.js Version**, choose **24.x**. This also matches `engines` in `package.json`.
-5. Click **Deploy**, then paste the production URL at the top of this README.
+| Island | File | Framework | Directive | Role |
+|---|---|---|---|---|
+| 🌲 Forest | [`src/components/ForestIsland.tsx`](src/components/ForestIsland.tsx) | React | `client:load` | Give every survivor a job; *Chop* wood. Shows what each survivor makes, fevers, and who left. |
+| 🌴 Farm | [`src/components/FarmIsland.vue`](src/components/FarmIsland.vue) | Vue 3 | `client:visible` | *Gather* food; shows food, foragers' output and what the camp eats, and warns when tonight's meal is short. |
+| ⚓ Harbor | [`src/components/HarborIsland.svelte`](src/components/HarborIsland.svelte) | Svelte 5 | `client:idle` | *Hammer* wood into planks (the win condition); shows raft progress, builders' output and the monsoon countdown. |
+| Container | [`src/pages/index.astro`](src/pages/index.astro) | Astro (not an island) | — | Build-time props, the 3-line how-to, Play/Pause/Restart, live HUD with end-of-day +/− badges, captain's log with a daily summary, toasts and the win/lose dialog. |
 
-Every push to `main` redeploys automatically, and pull requests get preview URLs.
-
-## Project structure
-
-```
-src/
-  config.ts              all tuning numbers (GameConfig)
-  pages/index.astro      container page: HUD, controls, log, islands
-  layouts/BaseLayout.astro
-  components/            ForestIsland.tsx · FarmIsland.vue · HarborIsland.svelte
-  stores/game.ts         nanostores: $game + computed + actions
-  lib/
-    types.ts             Survivor, GameState, GameEvent, ...
-    rules.ts             pure game rules (tick, events, win/lose)
-    game.ts              browser-only clock, best run, initGame()
-    events.ts            Subject/Observer event bus
-    rng.ts               seeded random numbers, ?seed= parsing
-  styles/theme.css       shared island theme
-docs/DESIGN.md           game design and balance
-NOTES.md                 code tour for grading
-```
+Shared code: [`src/stores/game.ts`](src/stores/game.ts) (nanostores), [`src/lib/events.ts`](src/lib/events.ts) (Subject/Observer), [`src/lib/game.ts`](src/lib/game.ts) (game loop), [`src/lib/rules.ts`](src/lib/rules.ts) (pure rules), [`src/lib/report.ts`](src/lib/report.ts) (daily summary) and [`src/config.ts`](src/config.ts) (all tuning values).
 
 ## What I learned
 
-<!-- Write this section yourself. -->
+<!--
+  TO DO: write this section yourself, in your own words.
+  Requirements (from the assignment):
+  - About 500-800 words.
+  - At least 10 references to your own code: file path + line numbers + the snippet quoted
+    (e.g. src/stores/game.ts:143-146 followed by the quoted function).
+  - Cover ALL seven topics, each pointing at specific code:
+      1. Islands and hydration (what an island is; what each client:* directive does)
+      2. Island to island (how they talk; why a module-level store is shared but a store
+         created inside a component would not be; limits of the mechanism)
+      3. Island to container, both ways (live HUD; controls/props to islands; why the container
+         is not an island; what JS it ships and does not ship)
+      4. State (local vs shared vs URL/localStorage/server, and why each lives where it does)
+      5. Reactivity (how React, Vue and Svelte each re-render when shared state changes)
+      6. One piece of code you barely understood at first (quote, explain line by line, what you checked)
+      7. Something that broke (bug, how you found the cause, the fix)
+  NOTES.md lists verified line ranges for every topic.
+-->
+
+---
+
+### More
+
+- [`NOTES.md`](NOTES.md): a guided code tour with verified line ranges for each topic above.
+- [`docs/DESIGN.md`](docs/DESIGN.md): the game design, balance numbers and how the balance bots tuned them.
+- [`docs/DEPLOY.md`](docs/DEPLOY.md): deploying to Vercel.
+- [`docs/screenshots/`](docs/screenshots/): screenshots of the game running.

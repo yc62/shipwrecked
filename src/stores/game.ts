@@ -75,29 +75,20 @@ export const $food: ReadableAtom<number> = computed($game, (game: GameState): nu
 export const $wood: ReadableAtom<number> = computed($game, (game: GameState): number => game.wood);
 export const $raft: ReadableAtom<number> = computed($game, (game: GameState): number => game.raft);
 export const $survivors: ReadableAtom<Survivor[]> = computed($game, (game: GameState): Survivor[] => game.survivors);
-export const $clicksLeft: ReadableAtom<Record<ClickAction, number>> = computed(
-  $game,
-  (game: GameState): Record<ClickAction, number> => game.clicksLeft,
-);
 
-export const $aliveCount: ReadableAtom<number> = computed(
+/** Survivors still in camp (the HUD's "Camp" number). */
+export const $campCount: ReadableAtom<number> = computed(
   $survivors,
-  (survivors: Survivor[]): number => survivors.filter(rules.isAlive).length,
+  (survivors: Survivor[]): number => survivors.filter(rules.isInCamp).length,
 );
 
-/** Alive survivors per job. Forest assigns jobs; Farm and Harbor read these counts. */
+/** Survivors in camp per job. Forest assigns jobs; Farm and Harbor read these counts. */
 export const $jobCounts: ReadableAtom<Record<Job, number>> = computed($survivors, rules.countJobs);
 
 /** Food eaten per day. Depends on two stores: computed can take an array. */
 export const $foodPerDay: ReadableAtom<number> = computed(
-  [$aliveCount, $config],
-  (alive: number, config: GameConfig): number => alive * config.foodPerSurvivor,
-);
-
-/** Whole days the food pile lasts with no new food. */
-export const $daysOfFood: ReadableAtom<number> = computed(
-  [$food, $foodPerDay],
-  (food: number, perDay: number): number => (perDay === 0 ? Infinity : Math.floor(food / perDay)),
+  [$campCount, $config],
+  (inCamp: number, config: GameConfig): number => inCamp * config.foodPerSurvivor,
 );
 
 /** Raft completion, 0-100. */
@@ -106,25 +97,10 @@ export const $raftPct: ReadableAtom<number> = computed(
   (raft: number, config: GameConfig): number => Math.min(100, Math.round((raft / config.raftGoal) * 100)),
 );
 
-/** Alive, not sick, not weak survivors per job: who will actually produce today. */
+/** In camp and not sick, per job: who will actually produce today. */
 export const $workers: ReadableAtom<Record<Job, number>> = computed(
-  [$survivors, $config],
-  (survivors: Survivor[], config: GameConfig): Record<Job, number> =>
-    rules.countJobs(survivors.filter((survivor: Survivor): boolean => rules.canWork(survivor, config))),
-);
-
-/** Forecast: food gained minus food eaten per day, from jobs alone (no clicks). */
-export const $foodBalance: ReadableAtom<number> = computed(
-  [$workers, $foodPerDay, $config],
-  (workers: Record<Job, number>, eaten: number, config: GameConfig): number =>
-    workers.forager * config.foragerFood - eaten,
-);
-
-/** Forecast: raft built per day by builders, limited by wood on hand + wood cut today. */
-export const $raftPerDay: ReadableAtom<number> = computed(
-  [$workers, $wood, $config],
-  (workers: Record<Job, number>, wood: number, config: GameConfig): number =>
-    Math.min(workers.builder * config.builderRate, wood + workers.woodcutter * config.woodcutterWood),
+  $survivors,
+  (survivors: Survivor[]): Record<Job, number> => rules.countJobs(survivors.filter(rules.canWork)),
 );
 
 export const $isPlaying: ReadableAtom<boolean> = computed($status, (status: GameStatus): boolean => status === 'playing');
@@ -150,7 +126,21 @@ export const assignJob = (survivorId: number, job: Job): void => {
   $game.set(rules.assignJob($game.get(), survivorId, job));
 };
 
+/**
+ * Shared UI state: true while the player's "hands" refill after a click.
+ * ONE refill for all three islands (not one per button), so alternating
+ * Chop and Hammer can't double the click rate. Every island button reads
+ * this to disable itself and show its refill bar.
+ */
+export const $handsBusy: WritableAtom<boolean> = atom<boolean>(false);
+
 /** Any island's manual button: 'chop' (Forest), 'gather' (Farm), 'hammer' (Harbor). */
 export const doAction = (action: ClickAction): void => {
-  commit(rules.performAction($game.get(), action, $config.get()));
+  if ($handsBusy.get()) return;
+  const before: GameState = $game.get();
+  commit(rules.performAction(before, action, $config.get()));
+  // A click that changed nothing (paused, or hammer with no wood) costs nothing.
+  if ($game.get() === before) return;
+  $handsBusy.set(true);
+  setTimeout((): void => $handsBusy.set(false), $config.get().clickCooldownMs);
 };

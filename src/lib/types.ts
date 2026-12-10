@@ -10,10 +10,13 @@ export type { GameConfig } from '../config';
 /** What a survivor spends the day doing. 'idle' is the starting job. */
 export type Job = 'idle' | 'woodcutter' | 'forager' | 'builder';
 
-/** The ordered list of jobs, handy for rendering buttons and counting. */
+/** Every job, handy for counting. */
 export const JOBS: readonly Job[] = ['idle', 'woodcutter', 'forager', 'builder'];
 
-/** The three manual island actions. Each has its own clicks-per-day budget. */
+/** The jobs a player can pick. Survivors start idle, but nobody is sent back to idle. */
+export const WORK_JOBS: readonly Job[] = ['woodcutter', 'forager', 'builder'];
+
+/** The three island buttons: Chop (Forest), Gather (Farm), Hammer (Harbor). */
 export type ClickAction = 'chop' | 'gather' | 'hammer';
 
 /**
@@ -30,12 +33,10 @@ export interface Survivor {
   id: number;
   name: string;
   job: Job;
-  /** 0 = dead. Hungry days cost 1, fed days restore 1 (up to maxHealth). */
-  health: number;
   /** Optional: present only while the survivor has a fever. */
   sickDaysLeft?: number;
-  /** Optional: present only once the survivor has died. */
-  diedOnDay?: number;
+  /** Optional: present only once the survivor has left the camp (went hungry). */
+  leftOnDay?: number;
 }
 
 export interface GameState {
@@ -47,22 +48,17 @@ export interface GameState {
   /** Raft progress in points; the goal is config.raftGoal. */
   raft: number;
   survivors: Survivor[];
-  /** Manual clicks remaining today, per island action. */
-  clicksLeft: Record<ClickAction, number>;
-  /** The castaway event can only happen once per run. */
-  castawayArrived: boolean;
   /** Optional: why the game was lost (only set when status is 'lost'). */
   lostReason?: LoseReason;
 }
 
 /** Random events rolled by the game clock. */
-export type RandomEventType = 'storm' | 'crate' | 'fever' | 'termites' | 'calm' | 'castaway';
+export type RandomEventType = 'storm' | 'crate' | 'fever';
 
 /** Everything that can appear on the event bus. */
 export type GameEventType =
   | RandomEventType
-  | 'hunger' // someone went to bed hungry
-  | 'death' // someone died
+  | 'left' // a hungry survivor left the camp
   | 'won'
   | 'lost'
   | 'restart';
@@ -78,9 +74,9 @@ export interface GameEvent {
   day: number;
   /** Human-readable text for the event log. */
   message: string;
-  /** Optional: the survivor this event is about (fever, death, castaway). */
+  /** Optional: the survivor this event is about (fever, left). */
   survivorId?: number;
-  /** Optional: how much was gained or lost (storm damage, wood eaten...). */
+  /** Optional: how much was gained or lost (storm damage, crate contents...). */
   amount?: number;
 }
 

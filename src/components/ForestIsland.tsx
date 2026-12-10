@@ -10,8 +10,8 @@
  * How it talks to the other islands:
  *   SENDS   assignJob() -> $game.survivors -> Farm & Harbor read $workers
  *           doAction('chop') -> $game.wood -> Harbor's Hammer gets wood
- *   READS   $wood (Harbor spends it), $survivors (Farm's food decides health)
- *   HEARS   fever / castaway / death / termites on the event bus
+ *   READS   $wood (Harbor spends it), $survivors (Farm's food decides who stays)
+ *   HEARS   fever / left on the event bus
  *
  * React + nanostores: `useStore($x)` subscribes this component to ONE store.
  * It re-renders only when that store's value changes (useSyncExternalStore
@@ -19,16 +19,16 @@
  */
 import { useStore } from '@nanostores/react';
 import { useEffect, useRef, useState } from 'react';
-import type { JSX, RefObject } from 'react';
+import type { CSSProperties, JSX, RefObject } from 'react';
 import type { GameConfig } from '../config';
 import { onGameEvent } from '../lib/events';
 import type { Unsubscribe } from '../lib/events';
-import { isAlive, isSick, isWeak } from '../lib/rules';
-import { JOBS } from '../lib/types';
-import type { ClickAction, GameEvent, GameStatus, Job, Survivor } from '../lib/types';
+import { isInCamp, isSick } from '../lib/rules';
+import { WORK_JOBS } from '../lib/types';
+import type { GameEvent, GameStatus, Job, Survivor } from '../lib/types';
 import {
   $canPlan,
-  $clicksLeft,
+  $handsBusy,
   $isPlaying,
   $status,
   $survivors,
@@ -45,7 +45,7 @@ interface ForestProps {
 }
 
 /** Local UI state only: which survivor card is flashing, and why. */
-type Highlight = 'fever' | 'new' | 'death';
+type Highlight = 'fever' | 'left';
 
 interface JobInfo {
   icon: string;
@@ -53,32 +53,21 @@ interface JobInfo {
 }
 
 const JOB_INFO: Record<Job, JobInfo> = {
-  idle: { icon: '💤', label: 'Rest' },
+  idle: { icon: '💤', label: 'Idle' },
   woodcutter: { icon: '🪓', label: 'Wood' },
   forager: { icon: '🍌', label: 'Food' },
   builder: { icon: '🔨', label: 'Raft' },
 };
 
-const Hearts = ({ health, max }: { health: number; max: number }): JSX.Element => (
-  <span className="hearts" aria-label={`${health} of ${max} health`}>
-    {Array.from({ length: max }, (_: unknown, i: number): JSX.Element => (
-      <span key={i} className={i < health ? 'heart full' : 'heart'}>
-        {i < health ? '❤️' : '🤍'}
-      </span>
-    ))}
-  </span>
-);
-
-/** One-line status under a survivor's name. */
+/** One plain sentence under a survivor's name: what they do for the camp. */
 const statusText = (survivor: Survivor, config: GameConfig): string => {
-  if (!isAlive(survivor)) return `☠️ Died on day ${survivor.diedOnDay ?? '?'}`;
+  if (!isInCamp(survivor)) return `🚶 Left the camp on day ${survivor.leftOnDay ?? '?'}`;
   if (isSick(survivor)) return `🤒 Fever: ${survivor.sickDaysLeft ?? 0} day(s) off`;
-  if (isWeak(survivor, config)) return '😩 Too weak to work. Needs food!';
   const output: Record<Job, string> = {
-    idle: 'Resting. Not helping.',
-    woodcutter: `+${config.woodcutterWood} wood / day`,
-    forager: `+${config.foragerFood} food / day`,
-    builder: `up to ${config.builderRate} wood → raft / day`,
+    idle: '💤 Idle: pick a job',
+    woodcutter: `🪓 +${config.woodcutterWood} wood a day`,
+    forager: `🍌 +${config.foragerFood} food a day`,
+    builder: `🔨 up to ${config.builderRate} wood → planks a day`,
   };
   return output[survivor.job];
 };
@@ -91,38 +80,37 @@ interface SurvivorCardProps {
 }
 
 const SurvivorCard = ({ survivor, config, canPlan, highlight }: SurvivorCardProps): JSX.Element => {
-  const alive: boolean = isAlive(survivor);
+  const inCamp: boolean = isInCamp(survivor);
   const classes: string[] = ['survivor'];
-  if (!alive) classes.push('dead');
-  else if (isSick(survivor) || isWeak(survivor, config)) classes.push('unwell');
-  if (highlight !== undefined) classes.push(`flash-${highlight}`, highlight === 'death' ? 'shake' : 'glow');
+  if (!inCamp) classes.push('gone');
+  else if (isSick(survivor)) classes.push('unwell');
+  else if (survivor.job === 'idle') classes.push('idle');
+  if (highlight !== undefined) classes.push(`flash-${highlight}`, highlight === 'left' ? 'shake' : 'glow');
 
   return (
     <li className={classes.join(' ')}>
-      <div className="survivor-head">
-        <strong>{survivor.name}</strong>
-        <Hearts health={survivor.health} max={config.maxHealth} />
-      </div>
+      <strong>{survivor.name}</strong>
       <p className="survivor-status">{statusText(survivor, config)}</p>
-      <div className="job-picker" role="radiogroup" aria-label={`Job for ${survivor.name}`}>
-        {JOBS.map(
-          (job: Job): JSX.Element => (
-            <button
-              key={job}
-              type="button"
-              role="radio"
-              aria-checked={survivor.job === job}
-              className={survivor.job === job ? 'job selected' : 'job'}
-              disabled={!alive || !canPlan}
-              onClick={(): void => assignJob(survivor.id, job)}
-              title={JOB_INFO[job].label}
-            >
-              <span aria-hidden="true">{JOB_INFO[job].icon}</span>
-              <span className="job-label">{JOB_INFO[job].label}</span>
-            </button>
-          ),
-        )}
-      </div>
+      {inCamp && (
+        <div className="job-picker" role="radiogroup" aria-label={`Job for ${survivor.name}`}>
+          {WORK_JOBS.map(
+            (job: Job): JSX.Element => (
+              <button
+                key={job}
+                type="button"
+                role="radio"
+                aria-checked={survivor.job === job}
+                className={survivor.job === job ? 'job selected' : 'job'}
+                disabled={!canPlan}
+                onClick={(): void => assignJob(survivor.id, job)}
+              >
+                <span aria-hidden="true">{JOB_INFO[job].icon}</span>
+                <span className="job-label">{JOB_INFO[job].label}</span>
+              </button>
+            ),
+          )}
+        </div>
+      )}
     </li>
   );
 };
@@ -134,15 +122,15 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
   // --- shared store state (subscriptions) ---
   const survivors: Survivor[] = useStore($survivors);
   const wood: number = useStore($wood);
-  const clicksLeft: Record<ClickAction, number> = useStore($clicksLeft);
   const isPlaying: boolean = useStore($isPlaying);
   const canPlan: boolean = useStore($canPlan);
   const workers: Record<Job, number> = useStore($workers);
   const status: GameStatus = useStore($status);
+  // Shared refill: true for a moment after a click on ANY island's button.
+  const handsBusy: boolean = useStore($handsBusy);
 
   // --- local component state (only this island cares) ---
   const [highlights, setHighlights] = useState<Record<number, Highlight>>({});
-  const [woodShake, setWoodShake] = useState<boolean>(false);
   const [floats, setFloats] = useState<number[]>([]);
   // A ref survives re-renders without causing them: perfect for an id counter.
   // (Bug fixed: Date.now() ids collided on fast double-clicks -> duplicate keys.)
@@ -157,25 +145,20 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
     };
 
     const off: Unsubscribe = onGameEvent(
-      ['fever', 'castaway', 'death', 'termites', 'restart'],
+      ['fever', 'left', 'restart'],
       (event: GameEvent): void => {
         if (event.type === 'restart') {
           setHighlights({});
           return;
         }
-        if (event.type === 'termites') {
-          setWoodShake(true);
-          later((): void => setWoodShake(false), 500);
-          return;
-        }
         const id: number | undefined = event.survivorId;
         if (id === undefined) return;
-        const kind: Highlight = event.type === 'fever' ? 'fever' : event.type === 'castaway' ? 'new' : 'death';
+        const kind: Highlight = event.type === 'fever' ? 'fever' : 'left';
         setHighlights((current: Record<number, Highlight>): Record<number, Highlight> => ({ ...current, [id]: kind }));
         later(
           (): void =>
             setHighlights((current: Record<number, Highlight>): Record<number, Highlight> => {
-              const { [id]: _removed, ...rest } = current;
+              const { [id]: _removed, ...rest }: Record<number, Highlight> = current;
               return rest;
             }),
           2000,
@@ -194,36 +177,35 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
     nextFloatId.current += 1;
     const id: number = nextFloatId.current;
     setFloats((current: number[]): number[] => [...current, id]);
-    window.setTimeout((): void => setFloats((current: number[]): number[] => current.filter((f) => f !== id)), 700);
+    window.setTimeout((): void => setFloats((current: number[]): number[] => current.filter((f: number): boolean => f !== id)), 700);
   };
 
-  const canChop: boolean = isPlaying && clicksLeft.chop > 0;
-  const chopHint: string = !isPlaying ? 'Press Play to start working' : clicksLeft.chop > 0 ? `${clicksLeft.chop} swing(s) left today` : 'Arms are tired. More tomorrow.';
-  const aliveCount: number = survivors.filter(isAlive).length;
-  const restingCount: number = survivors.filter((s: Survivor): boolean => isAlive(s) && s.job === 'idle').length;
+  const canChop: boolean = isPlaying && !handsBusy;
+  const chopHint: string = isPlaying ? 'Click as often as you like' : 'Press ▶ Play to work';
+  const inCampCount: number = survivors.filter(isInCamp).length;
+  const idleCount: number = survivors.filter((s: Survivor): boolean => isInCamp(s) && s.job === 'idle').length;
 
   // Coaching hint: a first-time player's biggest question is "what do I do?"
   const hint: string | null =
-    status === 'ready' && restingCount === aliveCount
-      ? '👇 Start here: give each survivor a job, then press Play.'
-      : canPlan && restingCount > 0
-        ? `💤 ${restingCount} survivor(s) resting. They still eat!`
-        : null;
+    idleCount === 0
+      ? null
+      : status === 'ready' && idleCount === inCampCount
+        ? '👇 Start here: give each survivor a job, then press Play.'
+        : `💤 ${idleCount} survivor(s) idle. They still eat!`;
 
   return (
     <section className="island-card forest" aria-labelledby="forest-title">
       <h2 id="forest-title">
         🌲 Forest Camp <span className="framework-tag">React</span>
       </h2>
-      <p className="subtitle">Assign jobs. Every survivor eats {config.foodPerSurvivor} food a day.</p>
+      <p className="subtitle">Give each survivor a job. Jobs work automatically every day.</p>
 
       <div className="stat-row">
-        <span className={woodShake ? 'stat shake danger' : 'stat'}>
+        <span className="stat">
           🪵 {wood} <small>wood</small>
         </span>
-        <span className="stat" title="Survivors able to work, by job">
-          🪓 {workers.woodcutter} · 🍌 {workers.forager} · 🔨 {workers.builder}
-          <small>working of {aliveCount}</small>
+        <span className="stat">
+          🪓 {workers.woodcutter} woodcutter(s) → +{workers.woodcutter * config.woodcutterWood} wood a day
         </span>
       </div>
 
@@ -250,11 +232,13 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
       <div className="action-wrap">
         <button
           type="button"
-          className="action-btn btn-jungle"
+          className={handsBusy ? 'action-btn btn-jungle cooling' : 'action-btn btn-jungle'}
+          style={{ '--cooldown-ms': `${config.clickCooldownMs}ms` } as CSSProperties}
           disabled={!canChop}
           onClick={chop}
         >
-          🪓 Chop wood (+{config.chopWood})
+          🪓 Chop wood · +{config.chopWood} wood
+          <span className="cooldown-bar" aria-hidden="true" />
         </button>
         {floats.map(
           (id: number): JSX.Element => (
@@ -277,13 +261,11 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
           padding: 0.6rem 0.7rem; display: flex; flex-direction: column; gap: 0.35rem;
         }
         .forest .survivor.unwell { border-color: var(--sun); background: #fff4d8; }
-        .forest .survivor.dead { opacity: 0.55; filter: grayscale(1); }
+        .forest .survivor.idle { border-style: dashed; }
+        .forest .survivor.gone { opacity: 0.55; filter: grayscale(1); }
         .forest .survivor.flash-fever { --glow-color: #f08a3c; }
-        .forest .survivor.flash-new { --glow-color: var(--ocean-light); }
-        .forest .survivor-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-        .forest .hearts { font-size: 0.8rem; letter-spacing: -2px; white-space: nowrap; }
         .forest .survivor-status { margin: 0; font-size: 0.8rem; color: var(--ink-soft); min-height: 1.2em; }
-        .forest .job-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.25rem; }
+        .forest .job-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.25rem; }
         .forest .job {
           border: 2px solid var(--sand-dark); background: #fff; border-radius: 10px;
           padding: 0.3rem 0.1rem; cursor: pointer; display: flex; flex-direction: column;

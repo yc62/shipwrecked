@@ -2,7 +2,7 @@
   HARBOR ISLAND (Svelte 5): the raft, which is the win condition.
 
   Job on the island: Hammer wood into the raft by hand, and show progress,
-  builders at work and the monsoon countdown.
+  what the builders make each day, and the monsoon countdown.
 
   Hydration: `client:idle` (set in index.astro). The raft matters, but not on
   the very first frame, so its JavaScript runs once the browser is idle
@@ -12,7 +12,7 @@
     SENDS   doAction('hammer') -> spends $game.wood (the Forest's pile shrinks)
             and can WIN the game -> page shows the result, every island locks
     READS   $workers.builder (assigned in the Forest), $wood (cut in the Forest)
-    HEARS   storm / calm / won / restart on the event bus
+    HEARS   storm / restart on the event bus
 
   Svelte 5 + nanostores: nanostores follow Svelte's store contract, so
   `fromStore(stores.$raft)` (from svelte/store) turns a store into a rune-friendly
@@ -24,7 +24,7 @@
   import type { GameConfig } from '../config';
   import { onGameEvent } from '../lib/events';
   import type { Unsubscribe } from '../lib/events';
-  import type { ClickAction, GameEvent, GameStatus, Job } from '../lib/types';
+  import type { GameEvent, GameStatus, Job } from '../lib/types';
   // Svelte reserves the `$` prefix (`$x` means "auto-subscribe to store x"),
   // so `import { $raft }` is a compile error. A namespace import sidesteps it:
   // `stores.$raft` is a property access, not a $-prefixed variable.
@@ -46,13 +46,13 @@
   // --- shared store state: { current } objects that update reactively ---
   const raft: { readonly current: number } = fromStore(stores.$raft);
   const raftPct: { readonly current: number } = fromStore(stores.$raftPct);
-  const raftPerDay: { readonly current: number } = fromStore(stores.$raftPerDay);
   const wood: { readonly current: number } = fromStore(stores.$wood);
   const day: { readonly current: number } = fromStore(stores.$day);
   const status: { readonly current: GameStatus } = fromStore(stores.$status);
   const workers: { readonly current: Record<Job, number> } = fromStore(stores.$workers);
-  const clicksLeft: { readonly current: Record<ClickAction, number> } = fromStore(stores.$clicksLeft);
   const isPlaying: { readonly current: boolean } = fromStore(stores.$isPlaying);
+  // Shared refill: true for a moment after a click on ANY island's button.
+  const handsBusy: { readonly current: boolean } = fromStore(stores.$handsBusy);
 
   // --- hydration gate (same fix as the Farm) ---
   // Harbor hydrates on idle, which on a slow phone can be after Play was
@@ -71,14 +71,15 @@
     raftPct: number;
     planksDone: number;
     wood: string;
+    /** "2 builder(s) → up to 6 planks a day" */
     builders: string;
-    raftPerDay: string;
     daysLeft: string;
     monsoonClass: string;
-    paceText: string;
-    paceClass: string;
     sailing: boolean;
-    canHammer: boolean;
+    playing: boolean;
+    /** The shared click refill is running (drives the button's refill bar). */
+    busy: boolean;
+    hasWood: boolean;
     hammerHint: string;
   }
 
@@ -88,13 +89,12 @@
     planksDone: 0,
     wood: '…',
     builders: '…',
-    raftPerDay: '…',
     daysLeft: '…',
     monsoonClass: '',
-    paceText: '…',
-    paceClass: '',
     sailing: false,
-    canHammer: false,
+    playing: false,
+    busy: false,
+    hasWood: false,
     hammerHint: 'Loading the harbor…',
   };
 
@@ -102,39 +102,29 @@
     if (!hydrated) return PLACEHOLDER;
     const daysLeft: number = Math.max(0, config.daysToEscape - day.current + 1);
     const hasWood: boolean = wood.current >= config.hammerWood;
-    const swings: number = clicksLeft.current.hammer;
-    // Pace check: raft still needed per remaining day vs. what builders plus
-    // daily Hammer clicks can manage. Turns the deadline into a readable goal.
-    const remaining: number = Math.max(0, config.raftGoal - raft.current);
-    const needed: number = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : remaining;
-    const pace: number = raftPerDay.current + config.clicksPerDay * config.hammerWood;
-    const onPace: boolean = pace >= needed;
+    const builders: number = workers.current.builder;
     return {
       raft: String(raft.current),
       raftPct: raftPct.current,
       planksDone: Math.floor(raftPct.current / (100 / PLANKS)),
       wood: String(wood.current),
-      builders: String(workers.current.builder),
-      raftPerDay: String(raftPerDay.current),
+      builders: `${builders} builder(s) → up to ${builders * config.builderRate} planks a day`,
       daysLeft: String(daysLeft),
-      monsoonClass: daysLeft <= 5 ? 'danger' : daysLeft <= 12 ? 'warn' : '',
-      paceText: remaining === 0 ? 'Raft complete!' : `need ~${needed}/day, making ~${pace}/day ${onPace ? '✅' : '⚠️'}`,
-      paceClass: remaining === 0 || onPace ? 'good' : 'danger',
+      monsoonClass: daysLeft <= 3 ? 'danger' : daysLeft <= 7 ? 'warn' : '',
       sailing: status.current === 'won',
-      canHammer: isPlaying.current && swings > 0 && hasWood,
+      playing: isPlaying.current,
+      busy: handsBusy.current,
+      hasWood,
       hammerHint: !isPlaying.current
-        ? 'Press Play to start working'
-        : swings === 0
-          ? 'Thumb is sore. More tomorrow.'
-          : !hasWood
-            ? 'No wood! Send someone to chop in the Forest.'
-            : `${swings} hammer swing(s) left today`,
+        ? 'Press ▶ Play to work'
+        : hasWood
+          ? 'Click as often as you like'
+          : 'Need wood: chop in the 🌲 Forest',
     };
   });
 
   // --- $state: local UI state only this island cares about ---
   let stormHit: boolean = $state(false);
-  let calmSeas: boolean = $state(false);
   let floats: { id: number; text: string; kind: string }[] = $state([]);
 
   // Plain counter for unique {#each} keys (Date.now() collides on fast clicks).
@@ -150,24 +140,20 @@
 
   const hammer = (): void => {
     doAction('hammer');
-    addFloat(`+${config.hammerWood} 🪵`, 'gain');
+    addFloat(`+${config.hammerWood} plank`, 'gain');
   };
 
   // $effect runs only in the browser, after mount. Returning the
   // unsubscribe function makes Svelte call it when the island is destroyed.
   $effect((): Unsubscribe => {
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const off: Unsubscribe = onGameEvent(['storm', 'calm', 'restart'], (event: GameEvent): void => {
+    const off: Unsubscribe = onGameEvent(['storm', 'restart'], (event: GameEvent): void => {
       if (event.type === 'storm') {
         stormHit = true;
         if ((event.amount ?? 0) > 0) addFloat(`-${event.amount} 🌊`, 'loss');
         timers.push(setTimeout((): void => { stormHit = false; }, 600));
-      } else if (event.type === 'calm') {
-        calmSeas = true;
-        timers.push(setTimeout((): void => { calmSeas = false; }, config.dayLengthMs));
       } else {
         stormHit = false;
-        calmSeas = false;
       }
     });
     return (): void => {
@@ -179,9 +165,9 @@
 
 <section class="island-card harbor" class:shake={stormHit} aria-labelledby="harbor-title">
   <h2 id="harbor-title">⚓ Harbor <span class="framework-tag">Svelte</span></h2>
-  <p class="subtitle">Finish the raft before the monsoon.</p>
+  <p class="subtitle">Turn wood into planks. Finish the raft before the monsoon.</p>
 
-  <div class="sea" class:calm={calmSeas} class:sailing={view.sailing}>
+  <div class="sea" class:sailing={view.sailing}>
     <div class="raft" aria-hidden="true">
       {#each Array.from({ length: PLANKS }) as _, i (i)}
         <span class="plank" class:built={i < view.planksDone}></span>
@@ -191,27 +177,31 @@
     {#each floats as float (float.id)}
       <span class="float-text {float.kind}" aria-hidden="true">{float.text}</span>
     {/each}
-    <span class="calm-badge" aria-hidden="true">☀️ Calm seas ×{config.calmSeasMultiplier}</span>
   </div>
 
   <div class="progress" role="progressbar" aria-label="Raft progress"
     aria-valuenow={view.raftPct} aria-valuemin={0} aria-valuemax={100}>
     <div class="progress-fill" style:width="{view.raftPct}%"></div>
-    <span class="progress-label">{view.raft} / {config.raftGoal} raft ({view.raftPct}%)</span>
+    <span class="progress-label">{view.raft} / {config.raftGoal} planks ({view.raftPct}%)</span>
   </div>
 
   <div class="stat-row">
     <span class="stat">🪵 {view.wood} <small>wood</small></span>
-    <span class="stat">🔨 {view.builders} <small>builder(s), ~{view.raftPerDay} raft/day</small></span>
     <span class="stat {view.monsoonClass}">🌧️ {view.daysLeft} <small>day(s) to monsoon</small></span>
-    <span class="stat {view.paceClass}" title="Raft needed per day to beat the monsoon, vs. builders + Hammer clicks">
-      📈 <small>{view.paceText}</small>
-    </span>
+    <span class="stat">🔨 <small>{view.builders}</small></span>
   </div>
 
   <div class="action-wrap">
-    <button type="button" class="action-btn btn-ocean" disabled={!view.canHammer} onclick={hammer}>
-      🔨 Hammer a plank (−{config.hammerWood} wood)
+    <button
+      type="button"
+      class="action-btn btn-ocean"
+      class:cooling={view.busy}
+      style:--cooldown-ms="{config.clickCooldownMs}ms"
+      disabled={!view.playing || !view.hasWood || view.busy}
+      onclick={hammer}
+    >
+      🔨 Hammer · {config.hammerWood} wood → {config.hammerWood} plank
+      <span class="cooldown-bar" aria-hidden="true"></span>
     </button>
     <p class="clicks-left">{view.hammerHint}</p>
   </div>
@@ -233,7 +223,6 @@
     justify-content: center;
     transition: filter 400ms ease;
   }
-  .sea.calm { filter: saturate(1.4) brightness(1.1); }
 
   .raft {
     position: relative;
@@ -266,20 +255,6 @@
   }
   .sea.sailing .sail { opacity: 1; }
 
-  .calm-badge {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: var(--ink);
-    background: var(--sun);
-    padding: 0.15rem 0.5rem;
-    border-radius: 999px;
-    opacity: 0;
-    transition: opacity 300ms ease;
-  }
-  .sea.calm .calm-badge { opacity: 1; }
 
   .progress {
     position: relative;

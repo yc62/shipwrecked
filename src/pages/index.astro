@@ -26,15 +26,16 @@ import type { GameState } from '../lib/types';
 // ---- Build-time props: edit these and rebuild to change the scenario. ----
 const config: GameConfig = {
   ...DEFAULT_CONFIG,
-  startingFood: 16,
+  startingFood: 8,
   startingWood: 0,
-  daysToEscape: 40,
+  daysToEscape: 20,
 };
 
 // The HUD's server-rendered values come from the same initial state the game
 // starts in, so the page shows the right numbers before any JavaScript runs.
 const start: GameState = createInitialState(config);
 const daySeconds: number = config.dayLengthMs / 1000;
+const crewSize: number = start.survivors.length;
 ---
 <BaseLayout
   title="Shipwrecked: an island survival game"
@@ -66,19 +67,17 @@ const daySeconds: number = config.dayLengthMs / 1000;
           <span class="hud-label">🍌 Food</span>
           <span class="hud-value" data-hud="food">{start.food}</span>
         </div>
-        <div class="hud-stat">
+        <div class="hud-stat" data-hud="wood-box">
           <span class="hud-label">🪵 Wood</span>
           <span class="hud-value" data-hud="wood">{start.wood}</span>
         </div>
-        <div class="hud-stat">
-          <span class="hud-label">⛵ Raft</span>
-          <span class="hud-value"><span data-hud="raft">0</span><small>%</small></span>
+        <div class="hud-stat" data-hud="raft-box">
+          <span class="hud-label">⛵ Raft planks</span>
+          <span class="hud-value"><span data-hud="raft">{start.raft}</span><small>/{config.raftGoal}</small></span>
         </div>
-        <div class="hud-stat" data-hud="alive-box">
-          <span class="hud-label">🧑 Alive</span>
-          <span class="hud-value">
-            <span data-hud="alive">{start.survivors.length}</span><small>/<span data-hud="crew">{start.survivors.length}</span></small>
-          </span>
+        <div class="hud-stat" data-hud="camp-box">
+          <span class="hud-label">🧑 In camp</span>
+          <span class="hud-value"><span data-hud="camp">{crewSize}</span><small>/{crewSize}</small></span>
         </div>
       </div>
 
@@ -109,16 +108,14 @@ const daySeconds: number = config.dayLengthMs / 1000;
     <!-- Pop-up toasts for big events. aria-hidden: the log already announces them. -->
     <div class="toasts" data-hud="toasts" aria-hidden="true"></div>
 
-    <details class="how-to">
-      <summary>How to play</summary>
-      <ul>
-        <li><strong>Forest</strong>: give each survivor a job. Only working survivors produce anything.</li>
-        <li>Everyone eats <strong>{config.foodPerSurvivor} food</strong> a day. A forager brings {config.foragerFood}. Hungry survivors lose ❤️; at 1 ❤️ they're too weak to work.</li>
-        <li>Each island button works <strong>{config.clicksPerDay}× per day</strong>: Chop, Gather, Hammer. Use them!</li>
-        <li>A day lasts {daySeconds} seconds. Watch out for storms, fevers and termites. Crates help.</li>
-        <li>Keys: <kbd>Space</kbd> play/pause, <kbd>R</kbd> restart. Add <code>?seed=123</code> to the URL to replay a run.</li>
-      </ul>
-    </details>
+    <!-- Shown only before the first Play (CSS hides it for any other status). -->
+    <section class="how-to" aria-label="How to play">
+      <ol>
+        <li>Give each survivor a job in the <strong>🌲 Forest</strong>.</li>
+        <li>Press <strong>▶ Play</strong>. Every {daySeconds} s a day passes and everyone eats {config.foodPerSurvivor} food.</li>
+        <li>Click the island buttons to help. Finish the raft before day {config.daysToEscape}!</li>
+      </ol>
+    </section>
 
     <!-- ===== The islands. Each `client:*` directive is a deliberate choice. ===== -->
     <main class="islands">
@@ -148,6 +145,7 @@ const daySeconds: number = config.dayLengthMs / 1000;
         <p class="meta">
           Seed <a data-hud="seed-link" href="?seed=0"><span data-hud="seed">—</span></a>
           · Best escape: <span data-hud="best">none yet</span>
+          · Keys: <kbd>Space</kbd> play/pause, <kbd>R</kbd> restart
         </p>
       </div>
       <ol class="log" data-hud="log" aria-live="polite">
@@ -181,18 +179,20 @@ const daySeconds: number = config.dayLengthMs / 1000;
   import { gameEvents } from '../lib/events';
   import { initGame } from '../lib/game';
   import type { GameController, KeyValueStorage } from '../lib/game';
+  import { summarizeDay, totalsOf } from '../lib/report';
+  import type { DayTotals } from '../lib/report';
   import { parseSeed } from '../lib/rng';
   import type { GameEvent, GameEventType, GameState, GameStatus } from '../lib/types';
   import {
-    $aliveCount,
     $bestRun,
+    $campCount,
     $day,
-    $daysOfFood,
     $food,
+    $foodPerDay,
     $game,
+    $raft,
     $raftPct,
     $status,
-    $survivors,
     $wood,
   } from '../stores/game';
 
@@ -253,16 +253,12 @@ const daySeconds: number = config.dayLengthMs / 1000;
     storm: '🌊',
     crate: '📦',
     fever: '🤒',
-    termites: '🐜',
-    calm: '☀️',
-    castaway: '🧍',
-    hunger: '😩',
-    death: '💀',
+    left: '🚶',
     won: '🎉',
     lost: '☠️',
     restart: '🔄',
   };
-  const GOOD: readonly GameEventType[] = ['crate', 'calm', 'castaway', 'won'];
+  const GOOD: readonly GameEventType[] = ['crate', 'won'];
   const MAX_LOG: number = 40;
 
   const addLog = (icon: string, text: string, kind: string, day?: number): void => {
@@ -277,7 +273,7 @@ const daySeconds: number = config.dayLengthMs / 1000;
 
   // event toasts: the log can be off-screen (especially on phones), so big
   // events also pop up briefly where you can't miss them.
-  const TOAST_TYPES: readonly GameEventType[] = ['storm', 'crate', 'fever', 'termites', 'calm', 'castaway', 'death'];
+  const TOAST_TYPES: readonly GameEventType[] = ['storm', 'crate', 'fever', 'left'];
   const MAX_TOASTS: number = 3;
 
   const showToast = (icon: string, text: string, kind: string): void => {
@@ -289,6 +285,31 @@ const daySeconds: number = config.dayLengthMs / 1000;
     while (stack.children.length > MAX_TOASTS) stack.firstElementChild?.remove();
     window.setTimeout((): void => toast.classList.add('leaving'), 2600);
     window.setTimeout((): void => toast.remove(), 3000);
+  };
+
+  // end-of-day report: a summary line in the log + "+3"/"−1" badges on the HUD.
+  // Snapshot the resources when a day starts; compare when it ends.
+  let dayStart: DayTotals = totalsOf($game.get());
+  let lastDay: number = $game.get().day;
+  let reportedEnd: boolean = false;
+
+  /** Pops a short-lived "+3" / "−1" badge on one HUD box. */
+  const flashChange = (box: string, change: number): void => {
+    if (change === 0) return;
+    const badge: HTMLSpanElement = document.createElement('span');
+    badge.className = change > 0 ? 'hud-delta up' : 'hud-delta down';
+    badge.textContent = change > 0 ? `+${change}` : `−${-change}`;
+    hud(box).append(badge);
+    window.setTimeout((): void => badge.remove(), 1400);
+  };
+
+  const reportDay = (day: number, end: GameState): void => {
+    const after: DayTotals = totalsOf(end);
+    addLog('📊', summarizeDay(day, dayStart, after), 'system');
+    flashChange('food-box', after.food - dayStart.food);
+    flashChange('wood-box', after.wood - dayStart.wood);
+    flashChange('raft-box', after.raft - dayStart.raft);
+    dayStart = after;
   };
 
   const updateSeed = (): void => {
@@ -303,16 +324,16 @@ const daySeconds: number = config.dayLengthMs / 1000;
 
   const showResult = (state: GameState): void => {
     const won: boolean = state.status === 'won';
-    const alive: number = $aliveCount.get();
+    const inCamp: number = $campCount.get();
     setText('result-emoji', won ? '🎉' : state.lostReason === 'monsoon' ? '🌧️' : '☠️');
     setText('result-title', won ? 'You escaped!' : 'Game over');
     setText(
       'result-text',
       won
-        ? `The raft pushes off on day ${state.day} with ${alive} survivor(s) aboard.`
+        ? `The raft pushes off on day ${state.day} with ${inCamp} survivor(s) aboard.`
         : state.lostReason === 'monsoon'
           ? `The monsoon arrived on day ${state.day}. The raft was ${$raftPct.get()}% done.`
-          : `Nobody survived to day ${state.day + 1}. Food is everything.`,
+          : `Everyone left the camp on day ${state.day}. Food is everything.`,
     );
     const best: number | null = $bestRun.get();
     setText('result-best', best === null ? '' : `Best escape so far: day ${best}`);
@@ -374,18 +395,29 @@ const daySeconds: number = config.dayLengthMs / 1000;
     restartDayBar();
   });
 
-  $food.subscribe((food: number): void => setText('food', food));
-  $daysOfFood.subscribe((days: number): void => {
-    hud('food-box').classList.toggle('danger', days < 1);
-    hud('food-box').classList.toggle('warn', days >= 1 && days < 3);
+  $food.subscribe((food: number): void => {
+    setText('food', food);
+    // Red when there isn't enough for tonight's meal.
+    hud('food-box').classList.toggle('danger', food < $foodPerDay.get());
   });
   $wood.subscribe((wood: number): void => setText('wood', wood));
-  $raftPct.subscribe((pct: number): void => setText('raft', pct));
-  $aliveCount.subscribe((alive: number): void => {
-    setText('alive', alive);
-    hud('alive-box').classList.toggle('danger', alive < $survivors.get().length);
+  $raft.subscribe((raft: number): void => setText('raft', raft));
+  $campCount.subscribe((inCamp: number): void => {
+    setText('camp', inCamp);
+    hud('camp-box').classList.toggle('danger', inCamp < $game.get().survivors.length);
   });
-  $survivors.subscribe((list): void => setText('crew', list.length));
+
+  // The end-of-day report. A new day number = yesterday ended; a finished game
+  // = today ended. (Restart also changes the day, back to 1: the `>` ignores it.)
+  $game.subscribe((state: GameState): void => {
+    if (state.day > lastDay) {
+      reportDay(lastDay, state);
+      lastDay = state.day;
+    } else if ((state.status === 'won' || state.status === 'lost') && !reportedEnd) {
+      reportedEnd = true;
+      reportDay(state.day, state);
+    }
+  });
   $bestRun.subscribe((best: number | null): void => {
     setText('best', best === null ? 'none yet' : `day ${best}`);
   });
@@ -404,7 +436,8 @@ const daySeconds: number = config.dayLengthMs / 1000;
     setText('status', STATUS_TEXT[status]);
     toggleButton.textContent = status === 'playing' ? '⏸ Pause' : status === 'paused' ? '▶ Resume' : '▶ Play';
     toggleButton.disabled = status === 'won' || status === 'lost';
-    if (status === 'playing') restartDayBar(); // the clock restarts a full day on resume
+    // No restartDayBar() here: resuming continues the same day, and the bar's
+    // CSS animation simply un-pauses (see .day-bar-fill in the styles).
     if (status === 'won' || status === 'lost') showResult($game.get());
     else closeResult();
   });
@@ -413,6 +446,10 @@ const daySeconds: number = config.dayLengthMs / 1000;
 
   gameEvents.subscribe((event: GameEvent): void => {
     if (event.type === 'restart') {
+      // A fresh run: forget the old day's snapshot without logging it.
+      dayStart = totalsOf($game.get());
+      lastDay = $game.get().day;
+      reportedEnd = false;
       hud('log').replaceChildren();
       hud('toasts').replaceChildren();
       updateSeed();
@@ -423,7 +460,7 @@ const daySeconds: number = config.dayLengthMs / 1000;
     addLog(ICONS[event.type], event.message, kind, event.day);
     if (TOAST_TYPES.includes(event.type)) showToast(ICONS[event.type], event.message, kind);
     // A quick flash of the whole page for big moments.
-    if (event.type === 'storm' || event.type === 'death') {
+    if (event.type === 'storm' || event.type === 'left') {
       root.classList.remove('flash');
       void root.offsetWidth;
       root.classList.add('flash');
@@ -500,7 +537,7 @@ const daySeconds: number = config.dayLengthMs / 1000;
     flex-direction: column;
     transition: background-color 300ms ease, border-color 300ms ease;
   }
-  .hud-stat.warn { border-color: var(--sun); }
+  .hud-stat { position: relative; }
   .hud-stat.danger { border-color: var(--coral); background: rgb(226 85 63 / 0.35); }
   .hud-label { font-size: 0.75rem; opacity: 0.85; }
   .hud-value {
@@ -508,6 +545,23 @@ const daySeconds: number = config.dayLengthMs / 1000;
     font-variant-numeric: tabular-nums;
   }
   .hud-value small { font-size: 0.8rem; opacity: 0.75; }
+  /* end-of-day "+3" / "−1" badges, added by the script (hence :global) */
+  .hud-stat :global(.hud-delta) {
+    position: absolute;
+    top: -0.55rem;
+    right: 0.3rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    font: 800 0.8rem var(--font-display);
+    animation: delta-pop 1.4s ease forwards;
+  }
+  .hud-stat :global(.hud-delta.up) { background: var(--jungle-light); color: #0f2a12; }
+  .hud-stat :global(.hud-delta.down) { background: var(--coral); color: #fff; }
+  @keyframes delta-pop {
+    0% { opacity: 0; transform: translateY(6px); }
+    15%, 75% { opacity: 1; transform: translateY(0); }
+    100% { opacity: 0; transform: translateY(-6px); }
+  }
 
   .hud-controls {
     display: flex;
@@ -613,8 +667,9 @@ const daySeconds: number = config.dayLengthMs / 1000;
     padding: 0.6rem 1rem;
     font-size: 0.9rem;
   }
-  .how-to summary { cursor: pointer; font-weight: 700; }
-  .how-to ul { margin: 0.5rem 0 0.2rem; padding-left: 1.2rem; display: grid; gap: 0.25rem; }
+  .how-to ol { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.3rem; font-weight: 600; }
+  /* Only before the first Play: once the game runs, the islands explain themselves. */
+  .page:not([data-status='ready']) .how-to { display: none; }
   kbd {
     padding: 0 0.35rem;
     border-radius: 4px;
@@ -693,7 +748,7 @@ const daySeconds: number = config.dayLengthMs / 1000;
     from { opacity: 0; transform: translateY(-6px); }
   }
 
-  /* ---------- whole-page flash for storms and deaths ---------- */
+  /* ---------- whole-page flash for storms and survivors leaving ---------- */
   .page.flash { animation: flash 500ms ease; }
   @keyframes flash {
     30% { filter: brightness(0.75) saturate(0.6); }
@@ -729,6 +784,7 @@ const daySeconds: number = config.dayLengthMs / 1000;
 
   @media (prefers-reduced-motion: reduce) {
     .page[data-status='ready'] [data-action='toggle'],
-    .page.flash { animation: none; }
+    .page.flash,
+    .hud-stat :global(.hud-delta) { animation: none; }
   }
 </style>

@@ -132,6 +132,8 @@ html {
   justify-content: center;
   gap: 0.5rem;
   touch-action: manipulation;
+  position: relative;
+  overflow: hidden;
 }
 
 .action-btn:hover:not(:disabled) {
@@ -158,7 +160,34 @@ html {
 .btn-coconut { --btn-color: #c0702f; --btn-shadow: #6e3a12; }
 .btn-ocean { --btn-color: var(--ocean); --btn-shadow: #0c3d4f; }
 
-/* "2 left today" dots under action buttons */
+/*
+ * Cooldown refill bar. After a click on ANY island, every island button gets
+ * `.cooling` for --cooldown-ms (one shared refill: `$handsBusy` in
+ * stores/game.ts). The bar inside each button fills from left to right, so
+ * the player can SEE when the buttons work again (no hidden limits).
+ */
+.cooldown-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 5px;
+  width: 100%;
+  background: rgb(255 255 255 / 0.85);
+  transform: scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+
+.action-btn.cooling .cooldown-bar {
+  animation: cooldown-fill var(--cooldown-ms, 800ms) linear forwards;
+}
+
+@keyframes cooldown-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* the small hint line under each island's action button */
 .clicks-left {
   display: flex;
   gap: 0.3rem;
@@ -198,4 +227,6 @@ html {
 
 @media (prefers-reduced-motion: reduce) {
   .shake, .pop, .glow { animation: none; }
+  /* No moving bar: the button simply stays disabled for the cooldown. */
+  .action-btn.cooling .cooldown-bar { animation: none; }
 }

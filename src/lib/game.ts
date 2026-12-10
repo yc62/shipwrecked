@@ -25,7 +25,7 @@ import { $bestRun, $game, $status, commit, configureGame } from '../stores/game'
 // Persisted state: best run in localStorage
 // ---------------------------------------------------------------------------
 
-export const BEST_RUN_KEY = 'shipwrecked:bestRun';
+export const BEST_RUN_KEY: string = 'shipwrecked:bestRun';
 
 /** The two Storage methods we need. Tests pass a fake object instead of localStorage. */
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -75,25 +75,46 @@ export interface GameController {
 }
 
 export const createGameController = (options: GameControllerOptions): GameController => {
-  const { config } = options;
+  const { config }: GameControllerOptions = options;
   const storage: KeyValueStorage | null = options.storage ?? null;
   let seed: number = options.seed ?? randomSeed();
   let rng: Rng = createRng(seed);
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  // Pausing mid-day KEEPS the rest of the day: resuming continues the same
+  // day instead of starting a fresh one. Otherwise pause/resume could stretch
+  // a day forever and give unlimited clicks before everyone eats.
+  let remainingMs: number = config.dayLengthMs;
+  let dayStartedAt: number = 0;
 
   const advanceDay = (): void => commit(rules.tick($game.get(), config, rng));
 
   const stopClock = (): void => {
-    if (timer !== null) clearInterval(timer);
+    if (timer !== null) clearTimeout(timer);
     timer = null;
   };
 
+  /** One setTimeout per day (not setInterval), so each day can start part-way through. */
   const startClock = (): void => {
     stopClock();
-    // Note: pausing mid-day throws away the partial day, so the next day
-    // starts a full dayLengthMs after resuming. Simple, and no exploit,
-    // because the click budget is per day, not per second.
-    timer = setInterval(advanceDay, config.dayLengthMs);
+    dayStartedAt = Date.now();
+    timer = setTimeout((): void => {
+      timer = null;
+      remainingMs = config.dayLengthMs;
+      advanceDay(); // may win or lose, which stops the game
+      if ($status.get() === 'playing') startClock();
+    }, remainingMs);
+  };
+
+  /** Pause: remember how much of today is left. */
+  const pauseClock = (): void => {
+    if (timer !== null) remainingMs -= Date.now() - dayStartedAt;
+    stopClock();
+  };
+
+  /** Restart or game over: the next day will be a full one. */
+  const resetClock = (): void => {
+    stopClock();
+    remainingMs = config.dayLengthMs;
   };
 
   const recordWin = (): void => {
@@ -111,7 +132,8 @@ export const createGameController = (options: GameControllerOptions): GameContro
    */
   const unlisten: () => void = $status.listen((status: GameStatus): void => {
     if (status === 'playing') startClock();
-    else stopClock();
+    else if (status === 'paused') pauseClock();
+    else resetClock();
     if (status === 'won') recordWin();
   });
 

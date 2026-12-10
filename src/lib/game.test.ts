@@ -30,7 +30,7 @@ const fakeStorage = (initial: Record<string, string> = {}): FakeStorage => {
   };
 };
 
-describe('game controller (the clock)', () => {
+describe('game controller (the clock)', (): void => {
   let game: GameController | null = null;
   const start = (config: GameConfig = quiet, storage: KeyValueStorage | null = null): GameController => {
     configureGame(config, true); // fresh state for every test
@@ -48,14 +48,14 @@ describe('game controller (the clock)', () => {
     vi.useRealTimers();
   });
 
-  it('nothing happens until Play', () => {
+  it('nothing happens until Play', (): void => {
     start();
     vi.advanceTimersByTime(DAY * 10);
     expect($game.get().day).toBe(1);
     expect($game.get().status).toBe('ready');
   });
 
-  it('one day passes per dayLengthMs while playing, and pause stops the clock', () => {
+  it('one day passes per dayLengthMs while playing, and pause stops the clock', (): void => {
     const controller: GameController = start();
     controller.play();
     vi.advanceTimersByTime(DAY * 3);
@@ -68,7 +68,20 @@ describe('game controller (the clock)', () => {
     expect($game.get().day).toBe(5);
   });
 
-  it('pressing Play twice does not start a second clock', () => {
+  it('pausing keeps the rest of the day: pause/resume cannot stretch a day', (): void => {
+    const controller: GameController = start();
+    controller.play();
+    vi.advanceTimersByTime(DAY * 0.6);
+    controller.pause();
+    vi.advanceTimersByTime(DAY * 5); // paused: no time passes in the game
+    controller.play();
+    vi.advanceTimersByTime(DAY * 0.5); // only the remaining 0.4 day was left
+    expect($game.get().day).toBe(2);
+    vi.advanceTimersByTime(DAY); // and then full days again
+    expect($game.get().day).toBe(3);
+  });
+
+  it('pressing Play twice does not start a second clock', (): void => {
     const controller: GameController = start();
     controller.play();
     controller.play();
@@ -76,7 +89,7 @@ describe('game controller (the clock)', () => {
     expect($game.get().day).toBe(3);
   });
 
-  it('restart resets the game, stops the clock and announces it', () => {
+  it('restart resets the game, stops the clock and announces it', (): void => {
     const controller: GameController = start();
     const events: GameEvent[] = [];
     gameEvents.subscribe((event: GameEvent): void => {
@@ -88,10 +101,10 @@ describe('game controller (the clock)', () => {
     expect($game.get()).toMatchObject({ day: 1, status: 'ready', raft: 0 });
     vi.advanceTimersByTime(DAY * 5);
     expect($game.get().day).toBe(1);
-    expect(events.map((e) => e.type)).toEqual(['restart']);
+    expect(events.map((e: GameEvent): string => e.type)).toEqual(['restart']);
   });
 
-  it('the clock stops by itself when the game is lost', () => {
+  it('the clock stops by itself when the game is lost', (): void => {
     const controller: GameController = start({ ...quiet, daysToEscape: 2 });
     controller.play();
     vi.advanceTimersByTime(DAY * 10);
@@ -99,7 +112,7 @@ describe('game controller (the clock)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('a win is saved as the best run, but only if it beats the record', () => {
+  it('a win is saved as the best run, but only if it beats the record', (): void => {
     const storage: FakeStorage = fakeStorage();
     const quickWin: GameConfig = { ...quiet, raftGoal: 4, startingWood: 10 };
     const controller: GameController = start(quickWin, storage);
@@ -121,15 +134,15 @@ describe('game controller (the clock)', () => {
   });
 });
 
-describe('best run persistence helpers', () => {
-  it('loads valid records and ignores junk', () => {
+describe('best run persistence helpers', (): void => {
+  it('loads valid records and ignores junk', (): void => {
     expect(loadBestRun(fakeStorage({ [BEST_RUN_KEY]: '17' }))).toBe(17);
     expect(loadBestRun(fakeStorage({ [BEST_RUN_KEY]: 'banana' }))).toBeNull();
     expect(loadBestRun(fakeStorage())).toBeNull();
     expect(loadBestRun(null)).toBeNull();
   });
 
-  it('survives storage that throws', () => {
+  it('survives storage that throws', (): void => {
     const broken: KeyValueStorage = {
       getItem: (): string | null => {
         throw new Error('blocked');
@@ -141,23 +154,23 @@ describe('best run persistence helpers', () => {
     expect(loadBestRun(broken)).toBeNull();
   });
 
-  it('fewer days is better', () => {
+  it('fewer days is better', (): void => {
     expect(isBetterRun(20, null)).toBe(true);
     expect(isBetterRun(20, 25)).toBe(true);
     expect(isBetterRun(30, 25)).toBe(false);
   });
 });
 
-describe('initGame', () => {
+describe('initGame', (): void => {
   afterEach((): void => {
     vi.unstubAllGlobals();
   });
 
-  it('refuses to run outside the browser (e.g. during the Astro build)', () => {
+  it('refuses to run outside the browser (e.g. during the Astro build)', (): void => {
     expect((): GameController => initGame({ config: quiet })).toThrow(/browser/);
   });
 
-  it('starts only once', () => {
+  it('starts only once', (): void => {
     vi.stubGlobal('window', {});
     const first: GameController = initGame({ config: quiet, seed: 1 });
     const second: GameController = initGame({ config: quiet, seed: 2 });

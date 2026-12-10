@@ -2,83 +2,80 @@
 
 > Approved design. Tuning numbers live in `src/config.ts`; if they change, update the "Balance" section here.
 
+> **Simplified on 2026-12-10** after playtesting: the first version (hearts, click budgets, six events, 6-second days) was hard to follow. See `docs/superpowers/specs/2026-12-10-simplify-game-design.md` for why and what changed.
+
 ## Pitch
-Four castaways wash ashore across three islands. The monsoon arrives on **day 40**. Keep everyone fed, cut wood, and finish the raft before the sea closes.
+Four castaways wash ashore across three islands. The monsoon arrives at the end of **day 20**. Keep everyone fed, cut wood, and finish the 140-plank raft before the sea closes.
 
-## Core loop (1 day = 6 real seconds)
-1. **Plan** while paused: assign each survivor a job.
-2. **Play**: days tick. Survivors work automatically; everyone eats.
-3. **React**: each island has one manual action (2 clicks/day). Random events hit; re-assign to respond.
-4. Repeat until the raft is done (**win**), everyone is dead (**lose**), or the monsoon arrives (**lose**).
+## Core loop (1 day = 10 real seconds)
+1. **Plan** while paused: give each survivor a job.
+2. **Play**: days tick. Jobs produce automatically; at night everyone eats 1 food.
+3. **Help**: each island has one button (Chop, Gather, Hammer) with no daily limit and a 0.8 s refill bar. Random events hit; re-assign to respond.
+4. Repeat until the raft is done (**win**), everyone has left (**lose**), or day 20 ends (**lose**).
 
-Central tension: **food vs. wood.** Every hand on food is a hand off the raft.
+Central tension: **food vs. wood.** Every hand on food is a hand off the raft, and every click on Gather is a click not spent on Hammer.
 
 ## Resources
 | Resource | Start | Gained by | Spent by |
 |---|---|---|---|
-| Food | 16 | Foragers, Farm "Gather", crates | 2 per survivor per day |
+| Food | 8 | Foragers, Farm "Gather", crates | 1 per survivor per night |
 | Wood | 0 | Woodcutters, Forest "Chop", crates | Builders, Harbor "Hammer" |
-| Raft | 0 / 140 | Builders, "Hammer" | Storms |
+| Raft planks | 0 / 140 | Builders, "Hammer" | Storms |
 
 ## Survivors & jobs
-Survivor: `name`, `job`, `health` (0–3), optional `sickDaysLeft`.
+Survivor: `name`, `job`, optional `sickDaysLeft`, optional `leftOnDay`.
 
 | Job | Island | Per day |
 |---|---|---|
-| Idle | — | nothing |
-| Woodcutter | Forest | +3 wood |
-| Forager | Farm | +5 food |
-| Builder | Harbor | up to 2 wood → +2 raft |
+| Idle (start only) | — | nothing |
+| Woodcutter | Forest | +5 wood |
+| Forager | Farm | +3 food |
+| Builder | Harbor | up to 3 wood → +3 planks |
 
-**Hunger:** if food runs short, the weakest eat first and unfed survivors lose 1 health. Everyone heals 1 (max 3) only on days the *whole camp* eats. At health 1 a survivor is **too weak to work**; at 0 they die.
+**Hunger:** everyone in camp eats 1 food each night, in roster order. Anyone left unfed **leaves the camp** (stops eating and working). No hearts, no healing.
 
 ## Islands
 | Island | Framework | Directive | Player action | Reacts to |
 |---|---|---|---|---|
-| Forest | React | `client:load` | assign jobs, Chop (+1 wood) | fever, termites, castaway, win |
-| Farm | Vue | `client:visible` | Gather (+1 food) | survivor count (days of food left), crates, hunger |
-| Harbor | Svelte 5 | `client:idle` | Hammer (1 wood → 1 raft) | builders assigned, wood stock, storms |
+| Forest | React | `client:load` | assign jobs, Chop (+1 wood) | fever, someone leaving |
+| Farm | Vue | `client:visible` | Gather (+1 food) | foragers assigned, camp size, crates, someone leaving |
+| Harbor | Svelte 5 | `client:idle` | Hammer (1 wood → 1 plank) | builders assigned, wood stock, storms |
 
-The `.astro` page owns the HUD (day, food, wood, alive, status), Play/Pause/Restart, and an event log, driven by its own `<script>`. Build-time values (starting resources, days to escape, raft goal, names) flow from frontmatter as island props and `data-*` attributes.
+The `.astro` page owns the HUD (day, food, wood, planks, in camp, status), Play/Pause/Restart, a 3-line how-to shown before the first Play, and the captain's log with an **end-of-day summary** ("Day 3: food 8 → 7 (−1) · wood … · raft …") plus +/− badges on the HUD. Build-time values flow from the frontmatter as island props and a `data-config` attribute.
 
 ## Random events
-From day 4, 30% chance per day of one event. Seeded RNG: `?seed=123` replays a run.
+From day 3, 30% chance per day of one event. Seeded RNG: `?seed=123` replays a run.
 
 | Event | Effect |
 |---|---|
-| Storm | raft −15 |
-| Supply crate | +10 food, +4 wood |
-| Fever | a working survivor can't work for 3 days (still eats) |
-| Termites | wood −30% |
-| Calm seas | builders ×2 today |
-| Castaway | a 5th survivor joins (once per run) |
+| Storm | raft −20 planks (not below 0) |
+| Supply crate | +6 food, +4 wood |
+| Fever | a working survivor can't work for 2 days (still eats); never rolled when nobody works |
 
 ## Balance (tuned with bots)
-`src/lib/balance.test.ts` plays 300 seeded runs per strategy:
+`src/lib/balance.test.ts` plays 300 seeded runs per strategy. All bots but greedy use the jobs woodcutter, forager, builder, builder, and spend clicks by priority: gather if tonight's meal is short, else hammer if there's wood, else chop.
 
 | Bot | Plays like | Win rate | Avg. win day |
 |---|---|---|---|
-| attentive | feeds the camp, clicks every day | ~93% | ~32 (≈ 3:10) |
-| sloppy | same, but clicks every other day | ~43% | ~36 |
-| no clicks | never presses island buttons | ~0% | — |
-| greedy | never assigns a forager | ~1% | — |
+| attentive | 12 clicks a day (about one a second) | ~90% | ~15.4 (≈ 2:34) |
+| sloppy | 5 clicks a day | ~20% | ~19 |
+| no clicks | never presses island buttons | 0% | — |
+| greedy | no foragers, never gathers | 0% | — |
 
-Why these numbers: 4 survivors eat 8/day; a forager makes 5 and Gather adds 2, so feeding everyone takes **2 foragers** (surplus) or **1 forager + luck** (deficit). That is the core decision every few days. The two remaining hands build ~4–5 raft/day, so 140 raft (+ storms) lands right around day 30–36 of 40.
+Why these numbers: jobs alone make ~3 planks/day (wood-limited), which can't reach 140 by day 20, so clicking matters. But jobs do most of the work, so a few well-placed clicks decide close runs.
 
-Two balance bugs found by the bots and fixed:
-1. When every *fed* survivor healed, "weakest eats first" made half rations sustainable forever. Now healing needs a full camp meal.
-2. With cheap food, two survivors fed by clicks built almost as fast as four. Fixed by doubling food cost (2/day, forager 5) and adding "too weak to work".
+Balance bug found by the bots during the simplification: with unlimited clicks and the old job rates (wood 3, builders 2), clicks were worth more than jobs. 12 clicks a day won 100% by day 13 while 5 never won. Fixed with stronger jobs (wood 5, builders 3), a 140 goal, storms of 20, and the per-button refill bar.
 
-Real-time check (phase 5): a bot playing the production build through the actual UI won seed 3 on day 33 in 3:18.
-
-## Player guidance (phase 5 polish)
-- Forest hint: "Start here: give each survivor a job" on day 1, then "N survivors resting" if anyone is idle.
-- Farm warning when nobody forages and food is falling.
-- Harbor pace line: raft needed per day vs. what builders + Hammer can make.
-- Toasts for big events (the log may be off-screen on phones), plus island jump links in the HUD on narrow screens.
+## Player guidance
+- A 3-line how-to above the islands until the first Play.
+- Every button says what it does and costs, e.g. "🔨 Hammer · 1 wood → 1 plank".
+- Forest hint: "Start here: give each survivor a job" on day 1, then "N survivor(s) idle" if anyone has no job.
+- Farm warning when food won't cover tonight's meal; Harbor hint when there's no wood to hammer.
+- The end-of-day summary in the log, and +/− badges on the HUD numbers.
+- Toasts only for storms, crates, fevers, someone leaving.
 
 ## State placement
-- **Local component state:** animation flags, hover, transient UI.
-- **Shared stores (`src/stores/`):** game state + `computed` values (alive, food per day, days of food left, raft %).
+- **Local component state:** animation flags, each button's cooldown flag, transient UI.
+- **Shared stores (`src/stores/`):** game state + `computed` values (in camp, workers per job, food eaten per day, raft %).
 - **Event bus (`src/lib/events.ts`):** one-off events (storm, crate, win, lose) for animations and the log.
 - **URL / persisted:** `?seed=` for the RNG; best run (fewest days) in `localStorage`.

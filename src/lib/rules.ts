@@ -29,23 +29,19 @@ import type {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-export const isAlive = (survivor: Survivor): boolean => survivor.health > 0;
+/** Still at camp: hasn't left to find food alone. */
+export const isInCamp = (survivor: Survivor): boolean => survivor.leftOnDay === undefined;
 
 export const isSick = (survivor: Survivor): boolean => (survivor.sickDaysLeft ?? 0) > 0;
 
-/** Starving survivors (health <= weakHealth) are too weak to work. */
-export const isWeak = (survivor: Survivor, config: GameConfig): boolean =>
-  isAlive(survivor) && survivor.health <= config.weakHealth;
-
-/** Alive, not sick, not weak: the only survivors who produce anything. */
-export const canWork = (survivor: Survivor, config: GameConfig): boolean =>
-  isAlive(survivor) && !isSick(survivor) && !isWeak(survivor, config);
+/** In camp and not sick: the only survivors who produce anything. */
+export const canWork = (survivor: Survivor): boolean => isInCamp(survivor) && !isSick(survivor);
 
 export const isOver = (status: GameStatus): boolean => status === 'won' || status === 'lost';
 
-/** How many ALIVE survivors hold each job. */
+/** How many survivors IN CAMP hold each job. */
 export const countJobs = (survivors: readonly Survivor[]): Record<Job, number> =>
-  survivors.filter(isAlive).reduce<Record<Job, number>>(
+  survivors.filter(isInCamp).reduce<Record<Job, number>>(
     (counts: Record<Job, number>, survivor: Survivor): Record<Job, number> => ({
       ...counts,
       [survivor.job]: counts[survivor.job] + 1,
@@ -54,13 +50,7 @@ export const countJobs = (survivors: readonly Survivor[]): Record<Job, number> =
   );
 
 export const foodNeededPerDay = (state: GameState, config: GameConfig): number =>
-  state.survivors.filter(isAlive).length * config.foodPerSurvivor;
-
-const freshClicks = (config: GameConfig): Record<ClickAction, number> => ({
-  chop: config.clicksPerDay,
-  gather: config.clicksPerDay,
-  hammer: config.clicksPerDay,
-});
+  state.survivors.filter(isInCamp).length * config.foodPerSurvivor;
 
 const nothingHappened = (state: GameState): StepResult => ({ state, events: [] });
 
@@ -68,12 +58,7 @@ const nothingHappened = (state: GameState): StepResult => ({ state, events: [] }
 // Setup and controls
 // ---------------------------------------------------------------------------
 
-export const createSurvivor = (id: number, name: string, config: GameConfig): Survivor => ({
-  id,
-  name,
-  job: 'idle',
-  health: config.maxHealth,
-});
+export const createSurvivor = (id: number, name: string): Survivor => ({ id, name, job: 'idle' });
 
 /** A brand-new run. Restart is simply "replace the state with this". */
 export const createInitialState = (config: GameConfig): GameState => ({
@@ -82,11 +67,7 @@ export const createInitialState = (config: GameConfig): GameState => ({
   food: config.startingFood,
   wood: config.startingWood,
   raft: 0,
-  survivors: config.survivorNames.map(
-    (name: string, index: number): Survivor => createSurvivor(index + 1, name, config),
-  ),
-  clicksLeft: freshClicks(config),
-  castawayArrived: false,
+  survivors: config.survivorNames.map((name: string, index: number): Survivor => createSurvivor(index + 1, name)),
 });
 
 export const play = (state: GameState): GameState =>
@@ -105,7 +86,7 @@ export const assignJob = (state: GameState, survivorId: number, job: Job): GameS
   const target: Survivor | undefined = state.survivors.find(
     (survivor: Survivor): boolean => survivor.id === survivorId,
   );
-  if (target === undefined || !isAlive(target) || target.job === job) return state;
+  if (target === undefined || !isInCamp(target) || target.job === job) return state;
   return {
     ...state,
     survivors: state.survivors.map(
@@ -126,23 +107,22 @@ const checkVictory = (state: GameState, config: GameConfig): StepResult => {
 };
 
 /**
- * One manual click on an island button. Only works while the clock runs and
- * the island still has clicks left today. Hammering can win the game mid-day.
+ * One click on an island button. Works only while the clock runs; there is no
+ * daily limit (each island's button has a short cooldown in its UI instead).
+ * Hammering can win the game mid-day.
  */
 export const performAction = (state: GameState, action: ClickAction, config: GameConfig): StepResult => {
-  if (state.status !== 'playing' || state.clicksLeft[action] <= 0) return nothingHappened(state);
-  const clicksLeft: Record<ClickAction, number> = { ...state.clicksLeft, [action]: state.clicksLeft[action] - 1 };
+  if (state.status !== 'playing') return nothingHappened(state);
 
   switch (action) {
     case 'chop':
-      return nothingHappened({ ...state, clicksLeft, wood: state.wood + config.chopWood });
+      return nothingHappened({ ...state, wood: state.wood + config.chopWood });
     case 'gather':
-      return nothingHappened({ ...state, clicksLeft, food: state.food + config.gatherFood });
+      return nothingHappened({ ...state, food: state.food + config.gatherFood });
     case 'hammer': {
       if (state.wood < config.hammerWood) return nothingHappened(state);
       const next: GameState = {
         ...state,
-        clicksLeft,
         wood: state.wood - config.hammerWood,
         raft: state.raft + config.hammerWood,
       };
@@ -156,19 +136,18 @@ export const performAction = (state: GameState, action: ClickAction, config: Gam
 // ---------------------------------------------------------------------------
 
 /** Survivors a fever can hit: able to work and assigned a job. */
-const feverCandidates = (state: GameState, config: GameConfig): Survivor[] =>
-  state.survivors.filter((survivor: Survivor): boolean => canWork(survivor, config) && survivor.job !== 'idle');
+const feverCandidates = (state: GameState): Survivor[] =>
+  state.survivors.filter((survivor: Survivor): boolean => canWork(survivor) && survivor.job !== 'idle');
 
 /**
  * Decides whether today has an event and which one. Returns null for a quiet day.
- * Only events that can actually do something are eligible.
+ * Fever is only eligible when someone is actually working.
  */
 export const rollEvent = (state: GameState, config: GameConfig, rng: Rng): RandomEventType | null => {
   if (state.day <= config.eventGraceDays) return null;
   if (rng() >= config.eventChance) return null;
-  const options: RandomEventType[] = ['storm', 'crate', 'termites', 'calm'];
-  if (feverCandidates(state, config).length > 0) options.push('fever');
-  if (!state.castawayArrived) options.push('castaway');
+  const options: RandomEventType[] = ['storm', 'crate'];
+  if (feverCandidates(state).length > 0) options.push('fever');
   return pick(rng, options);
 };
 
@@ -190,7 +169,7 @@ export const applyEvent = (
         state: { ...state, raft: state.raft - damage },
         events: event(
           damage > 0
-            ? `A storm tore ${damage} points off the raft!`
+            ? `A storm tore ${damage} planks off the raft!`
             : 'A storm howled, but there was no raft yet to damage.',
           { amount: damage },
         ),
@@ -204,7 +183,7 @@ export const applyEvent = (
         }),
       };
     case 'fever': {
-      const candidates: Survivor[] = feverCandidates(state, config);
+      const candidates: Survivor[] = feverCandidates(state);
       if (candidates.length === 0) return nothingHappened(state);
       const patient: Survivor = pick(rng, candidates);
       return {
@@ -221,26 +200,6 @@ export const applyEvent = (
         }),
       };
     }
-    case 'termites': {
-      const eaten: number = Math.floor(state.wood * config.termiteLoss);
-      return {
-        state: { ...state, wood: state.wood - eaten },
-        events: event(eaten > 0 ? `Termites got into the woodpile: -${eaten} wood.` : 'Termites found nothing to eat.', {
-          amount: eaten,
-        }),
-      };
-    }
-    case 'calm':
-      // The doubling itself happens in runDay; calm seas have no lasting effect.
-      return { state, events: event('Calm seas! Builders work twice as fast today.') };
-    case 'castaway': {
-      const id: number = Math.max(0, ...state.survivors.map((survivor: Survivor): number => survivor.id)) + 1;
-      const newcomer: Survivor = createSurvivor(id, config.castawayName, config);
-      return {
-        state: { ...state, survivors: [...state.survivors, newcomer], castawayArrived: true },
-        events: event(`A castaway named ${newcomer.name} washed ashore and joins the camp.`, { survivorId: id }),
-      };
-    }
   }
 };
 
@@ -249,71 +208,38 @@ export const applyEvent = (
 // ---------------------------------------------------------------------------
 
 /** Survivors produce food/wood, then builders turn wood into raft. */
-export const doWork = (state: GameState, config: GameConfig, builderMultiplier: number = 1): GameState => {
-  const jobs: Record<Job, number> = countJobs(
-    state.survivors.filter((survivor: Survivor): boolean => canWork(survivor, config)),
-  );
+export const doWork = (state: GameState, config: GameConfig): GameState => {
+  const jobs: Record<Job, number> = countJobs(state.survivors.filter(canWork));
   const wood: number = state.wood + jobs.woodcutter * config.woodcutterWood;
   const food: number = state.food + jobs.forager * config.foragerFood;
   // Builders can't build with wood they don't have.
-  const built: number = Math.min(jobs.builder * config.builderRate * builderMultiplier, wood);
+  const built: number = Math.min(jobs.builder * config.builderRate, wood);
   return { ...state, food, wood: wood - built, raft: state.raft + built };
 };
 
 /**
- * Everyone eats. If there isn't enough, the WEAKEST are fed first (so a
- * shortage spreads damage out instead of killing one person quickly).
- * Unfed survivors lose 1 health and may die.
- *
- * Healing (+1) only happens on days when the WHOLE camp eats. Bug fixed
- * during balancing: when every fed survivor healed, "weakest first" made half
- * rations sustainable forever (two fed +1, two unfed -1, rotating daily), and
- * a bot that never assigned a forager still won every run.
+ * Everyone in camp eats `foodPerSurvivor`, in roster order. Anyone left
+ * unfed leaves the camp to find food alone: they stop eating and working.
  */
 export const eat = (state: GameState, config: GameConfig): StepResult => {
-  const hungriestFirst: Survivor[] = state.survivors
-    .filter(isAlive)
-    .sort((a: Survivor, b: Survivor): number => a.health - b.health || a.id - b.id);
-
   let food: number = state.food;
-  const fed: Set<number> = new Set<number>();
-  hungriestFirst.forEach((survivor: Survivor): void => {
+  const events: GameEvent[] = [];
+  const survivors: Survivor[] = state.survivors.map((survivor: Survivor): Survivor => {
+    if (!isInCamp(survivor)) return survivor;
     if (food >= config.foodPerSurvivor) {
       food -= config.foodPerSurvivor;
-      fed.add(survivor.id);
+      return survivor;
     }
-  });
-
-  const everyoneAte: boolean = fed.size === hungriestFirst.length;
-  const events: GameEvent[] = [];
-  const hungry: string[] = [];
-  const survivors: Survivor[] = state.survivors.map((survivor: Survivor): Survivor => {
-    if (!isAlive(survivor)) return survivor;
-    if (fed.has(survivor.id)) {
-      return everyoneAte ? { ...survivor, health: Math.min(config.maxHealth, survivor.health + 1) } : survivor;
-    }
-    hungry.push(survivor.name);
-    const health: number = survivor.health - 1;
-    if (health > 0) return { ...survivor, health };
     events.push({
-      type: 'death',
+      type: 'left',
       day: state.day,
-      message: `${survivor.name} died of hunger.`,
+      message: `${survivor.name} went hungry and left the camp to find food alone.`,
       survivorId: survivor.id,
     });
-    // A dead survivor has no fever any more; drop the optional field.
-    const { sickDaysLeft: _ignored, ...rest } = survivor;
-    return { ...rest, health: 0, diedOnDay: state.day };
+    // Someone who left has no fever to track any more; drop the optional field.
+    const { sickDaysLeft: _ignored, ...rest }: Survivor = survivor;
+    return { ...rest, leftOnDay: state.day };
   });
-
-  if (hungry.length > 0) {
-    events.unshift({
-      type: 'hunger',
-      day: state.day,
-      message: `Not enough food: ${hungry.join(', ')} went hungry.`,
-      amount: hungry.length,
-    });
-  }
   return { state: { ...state, food, survivors }, events };
 };
 
@@ -322,16 +248,16 @@ export const recover = (survivor: Survivor): Survivor => {
   if (survivor.sickDaysLeft === undefined) return survivor;
   const left: number = survivor.sickDaysLeft - 1;
   if (left > 0) return { ...survivor, sickDaysLeft: left };
-  const { sickDaysLeft: _ignored, ...rest } = survivor;
+  const { sickDaysLeft: _ignored, ...rest }: Survivor = survivor;
   return rest;
 };
 
 /** Win/lose checks, or move on to the next morning. */
 const endDay = (state: GameState, config: GameConfig): StepResult => {
-  if (!state.survivors.some(isAlive)) {
+  if (!state.survivors.some(isInCamp)) {
     return {
       state: { ...state, status: 'lost', lostReason: 'starved' },
-      events: [{ type: 'lost', day: state.day, message: 'Everyone has perished. The island keeps its secrets.' }],
+      events: [{ type: 'lost', day: state.day, message: 'Everyone has left the camp. Nobody is left to sail.' }],
     };
   }
   const victory: StepResult = checkVictory(state, config);
@@ -342,7 +268,7 @@ const endDay = (state: GameState, config: GameConfig): StepResult => {
       events: [{ type: 'lost', day: state.day, message: 'The monsoon arrived before the raft was finished.' }],
     };
   }
-  return nothingHappened({ ...state, day: state.day + 1, clicksLeft: freshClicks(config) });
+  return nothingHappened({ ...state, day: state.day + 1 });
 };
 
 /**
@@ -366,9 +292,8 @@ export const runDay = (
     events.push(...result.events);
   }
 
-  // 2. Work (calm seas speed up the builders today only).
-  const builderMultiplier: number = eventType === 'calm' ? config.calmSeasMultiplier : 1;
-  current = doWork(current, config, builderMultiplier);
+  // 2. Work.
+  current = doWork(current, config);
 
   // 3. Evening meal.
   const meal: StepResult = eat(current, config);

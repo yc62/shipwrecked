@@ -14,7 +14,7 @@ export interface GameConfig {
   // --- time ---------------------------------------------------------------
   /** Real milliseconds per in-game day. */
   dayLengthMs: number;
-  /** The monsoon arrives on this day. Raft not finished by then = lose. */
+  /** The monsoon arrives at the end of this day. Raft not finished by then = lose. */
   daysToEscape: number;
 
   // --- starting state -----------------------------------------------------
@@ -22,27 +22,25 @@ export interface GameConfig {
   startingWood: number;
   /** One survivor is created per name. */
   survivorNames: readonly string[];
-  maxHealth: number;
-  /** Survivors at or below this health are too weak to work (but still eat). */
-  weakHealth: number;
 
   // --- goal ---------------------------------------------------------------
-  /** Raft points needed to win. */
+  /** Raft planks needed to win. */
   raftGoal: number;
 
   // --- daily upkeep and jobs (per survivor, per day) -----------------------
+  /** Food each survivor eats every evening. Short on food = someone leaves. */
   foodPerSurvivor: number;
   woodcutterWood: number;
   foragerFood: number;
-  /** A builder converts up to this much wood into the same amount of raft. */
+  /** A builder turns up to this much wood into the same number of planks. */
   builderRate: number;
 
-  // --- manual clicks (one per island) -------------------------------------
-  /** How many times each island's action button can be used per day. */
-  clicksPerDay: number;
+  // --- island buttons -----------------------------------------------------
+  /** After a click, a button refills for this long before it works again. */
+  clickCooldownMs: number;
   chopWood: number;
   gatherFood: number;
-  /** Wood spent (and raft gained) per Hammer click. */
+  /** Wood spent (and planks gained) per Hammer click. */
   hammerWood: number;
 
   // --- random events ------------------------------------------------------
@@ -54,50 +52,41 @@ export interface GameConfig {
   crateFood: number;
   crateWood: number;
   feverDays: number;
-  /** Fraction (0-1) of the wood pile that termites eat. */
-  termiteLoss: number;
-  /** Builder output multiplier on a calm-seas day. */
-  calmSeasMultiplier: number;
-  /** Name given to the castaway who may join mid-game (at most once). */
-  castawayName: string;
 }
 
 /**
- * Default tuning, chosen with the balance bots in src/lib/balance.test.ts:
- * a perfect bot wins ~93% (avg. day ~32 x 6 s = about 3:10), a bot that clicks half
- * as often wins ~43%, and bots that skip food or skip clicking almost never
- * win. See docs/DESIGN.md for the reasoning.
+ * Default tuning, chosen with the balance bots in src/lib/balance.test.ts
+ * (300 seeded runs each): an attentive bot (12 clicks a day) wins ~90%, on
+ * day ~15 (about 2:35); a sloppy bot (5 clicks a day) wins ~20%; bots that
+ * never click or never feed the camp lose every run. Jobs do most of the
+ * work, and clicks are the boost that decides close runs.
+ * See docs/DESIGN.md for the reasoning.
  * `as const satisfies` keeps the literal values while still checking the shape.
  */
 export const DEFAULT_CONFIG = {
-  dayLengthMs: 6000,
-  daysToEscape: 40,
+  dayLengthMs: 10000,
+  daysToEscape: 20,
 
-  startingFood: 16,
+  startingFood: 8,
   startingWood: 0,
   survivorNames: ['Marina', 'Finn', 'Coral', 'Jonah'],
-  maxHealth: 3,
-  weakHealth: 1,
 
   raftGoal: 140,
 
-  foodPerSurvivor: 2,
-  woodcutterWood: 3,
-  foragerFood: 5,
-  builderRate: 2,
+  foodPerSurvivor: 1,
+  woodcutterWood: 5,
+  foragerFood: 3,
+  builderRate: 3,
 
-  clicksPerDay: 2,
+  clickCooldownMs: 800,
   chopWood: 1,
   gatherFood: 1,
   hammerWood: 1,
 
   eventChance: 0.3,
-  eventGraceDays: 3,
-  stormDamage: 15,
-  crateFood: 10,
+  eventGraceDays: 2,
+  stormDamage: 20,
+  crateFood: 6,
   crateWood: 4,
-  feverDays: 3,
-  termiteLoss: 0.3,
-  calmSeasMultiplier: 2,
-  castawayName: 'Pip',
+  feverDays: 2,
 } as const satisfies GameConfig;
