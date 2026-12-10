@@ -1,56 +1,653 @@
 ---
-// PHASE 3 TEST PAGE: just enough to drive the islands. The real page (HUD,
-// styled controls, event log, live status) replaces this in phase 4.
+/**
+ * THE CONTAINER PAGE. This file is NOT an island: everything in this
+ * frontmatter runs once, at BUILD time, on the server (`astro build`). The
+ * result is static HTML. The only browser JavaScript this page itself adds is
+ * the <script> at the bottom.
+ *
+ * Container -> island (build time): the frontmatter picks the game's starting
+ *   values and passes them to every island as the `config` prop, and to the
+ *   page script as a `data-config` attribute.
+ * Container -> island (run time): the Play/Pause/Restart buttons below live in
+ *   this page's markup. The script turns clicks into game commands; the
+ *   islands react through the shared stores and event bus.
+ * Island -> container: the HUD, event log and result dialog below are plain
+ *   HTML, kept live by the same script subscribing to stores and events.
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
 import ForestIsland from '../components/ForestIsland.tsx';
 import FarmIsland from '../components/FarmIsland.vue';
 import HarborIsland from '../components/HarborIsland.svelte';
 import { DEFAULT_CONFIG } from '../config';
 import type { GameConfig } from '../config';
-import '../styles/theme.css';
+import { createInitialState } from '../lib/rules';
+import type { GameState } from '../lib/types';
 
-const config: GameConfig = { ...DEFAULT_CONFIG };
+// ---- Build-time props: edit these and rebuild to change the scenario. ----
+const config: GameConfig = {
+  ...DEFAULT_CONFIG,
+  startingFood: 16,
+  startingWood: 0,
+  daysToEscape: 40,
+};
+
+// The HUD's server-rendered values come from the same initial state the game
+// starts in, so the page shows the right numbers before any JavaScript runs.
+const start: GameState = createInitialState(config);
+const daySeconds: number = config.dayLengthMs / 1000;
 ---
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Shipwrecked</title>
-  </head>
-  <body style="background:#9fd8e6;font-family:system-ui;padding:1rem;max-width:1200px;margin:auto">
-    <h1>Shipwrecked (phase 3 test page)</h1>
-    <p>
-      <button id="play">Play</button>
-      <button id="pause">Pause</button>
-      <button id="restart">Restart</button>
-      <span id="debug"></span>
-    </p>
-    <div style="display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
-      <ForestIsland client:load config={config} />
-      <FarmIsland client:visible config={config} />
-      <HarborIsland client:idle config={config} />
-    </div>
-    <div id="config" data-config={JSON.stringify(config)} hidden></div>
-    <script>
-      import { initGame } from '../lib/game';
-      import { parseSeed } from '../lib/rng';
-      import { gameEvents } from '../lib/events';
-      import { $game } from '../stores/game';
-      import type { GameConfig } from '../config';
+<BaseLayout
+  title="Shipwrecked: an island survival game"
+  description="Four castaways, three islands, one raft. Survive and escape before the monsoon."
+>
+  <div
+    class="page"
+    data-game
+    data-status="ready"
+    data-config={JSON.stringify(config)}
+    style={`--day-ms: ${config.dayLengthMs}ms`}
+  >
+    <header class="title-bar">
+      <h1>🏝️ Shipwrecked</h1>
+      <p class="tagline">
+        Four castaways. Three islands. <strong>{config.daysToEscape} days</strong> until the monsoon.
+        Build a {config.raftGoal}-plank raft and get everyone home.
+      </p>
+    </header>
 
-      const raw: string = document.getElementById('config')?.dataset.config ?? '{}';
-      const game = initGame({
-        config: JSON.parse(raw) as GameConfig,
-        seed: parseSeed(window.location.search),
-        storage: window.localStorage,
-      });
-      document.getElementById('play')?.addEventListener('click', (): void => game.play());
-      document.getElementById('pause')?.addEventListener('click', (): void => game.pause());
-      document.getElementById('restart')?.addEventListener('click', (): void => game.restart());
-      const debug: HTMLElement | null = document.getElementById('debug');
-      $game.subscribe((g): void => {
-        if (debug) debug.textContent = `day ${g.day} · ${g.status} · food ${g.food} · wood ${g.wood} · raft ${g.raft}`;
-      });
-      gameEvents.subscribe((e): void => console.log(`[event] day ${e.day}: ${e.message}`));
-    </script>
-  </body>
-</html>
+    <!-- ===== HUD + controls: plain HTML, updated by the script below ===== -->
+    <section class="hud" aria-label="Game status">
+      <div class="hud-stats">
+        <div class="hud-stat" data-hud="day-box">
+          <span class="hud-label">Day</span>
+          <span class="hud-value"><span data-hud="day">{start.day}</span><small>/{config.daysToEscape}</small></span>
+        </div>
+        <div class="hud-stat" data-hud="food-box">
+          <span class="hud-label">🍌 Food</span>
+          <span class="hud-value" data-hud="food">{start.food}</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">🪵 Wood</span>
+          <span class="hud-value" data-hud="wood">{start.wood}</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">⛵ Raft</span>
+          <span class="hud-value"><span data-hud="raft">0</span><small>%</small></span>
+        </div>
+        <div class="hud-stat" data-hud="alive-box">
+          <span class="hud-label">🧑 Alive</span>
+          <span class="hud-value">
+            <span data-hud="alive">{start.survivors.length}</span><small>/<span data-hud="crew">{start.survivors.length}</span></small>
+          </span>
+        </div>
+      </div>
+
+      <div class="hud-controls">
+        <!-- aria-live: screen readers announce status changes (paused, won...) -->
+        <p class="status-chip" data-hud="status" aria-live="polite">Assign jobs, then press Play</p>
+        <div class="buttons">
+          <button type="button" class="action-btn btn-jungle control" data-action="toggle" data-hud="toggle" aria-keyshortcuts="Space">
+            ▶ Play
+          </button>
+          <button type="button" class="action-btn control secondary" data-action="restart" aria-keyshortcuts="R">
+            ↺ Restart
+          </button>
+        </div>
+      </div>
+
+      <!-- Fills up once per in-game day; frozen while paused (pure CSS). -->
+      <div class="day-bar" aria-hidden="true"><div class="day-bar-fill" data-hud="day-bar"></div></div>
+    </section>
+
+    <details class="how-to">
+      <summary>How to play</summary>
+      <ul>
+        <li><strong>Forest</strong>: give each survivor a job. Only working survivors produce anything.</li>
+        <li>Everyone eats <strong>{config.foodPerSurvivor} food</strong> a day. A forager brings {config.foragerFood}. Hungry survivors lose ❤️; at 1 ❤️ they're too weak to work.</li>
+        <li>Each island button works <strong>{config.clicksPerDay}× per day</strong>: Chop, Gather, Hammer. Use them!</li>
+        <li>A day lasts {daySeconds} seconds. Watch out for storms, fevers and termites. Crates help.</li>
+        <li>Keys: <kbd>Space</kbd> play/pause, <kbd>R</kbd> restart. Add <code>?seed=123</code> to the URL to replay a run.</li>
+      </ul>
+    </details>
+
+    <!-- ===== The islands. Each `client:*` directive is a deliberate choice. ===== -->
+    <main class="islands">
+      <!--
+        client:load: hydrate immediately. The game starts paused so you can
+        plan jobs; the roster must be interactive the moment the page appears.
+      -->
+      <ForestIsland client:load config={config} />
+
+      <!--
+        client:visible: hydrate when scrolled into view. On phones the Farm is
+        below the fold, so its Vue runtime isn't downloaded until needed.
+      -->
+      <FarmIsland client:visible config={config} />
+
+      <!--
+        client:idle: hydrate when the browser is idle. The raft matters but not
+        on the first frame, so it waits until the main thread is free.
+      -->
+      <HarborIsland client:idle config={config} />
+    </main>
+
+    <!-- ===== Event log: island events surfaced in the container ===== -->
+    <section class="log-card" aria-labelledby="log-title">
+      <div class="log-head">
+        <h2 id="log-title">📜 Captain's log</h2>
+        <p class="meta">
+          Seed <a data-hud="seed-link" href="?seed=0"><span data-hud="seed">—</span></a>
+          · Best escape: <span data-hud="best">none yet</span>
+        </p>
+      </div>
+      <ol class="log" data-hud="log" aria-live="polite">
+        <li class="log-entry system">🏝️ You wake up on the beach. Assign jobs, then press Play.</li>
+      </ol>
+    </section>
+
+    <!-- ===== Result dialog (win / lose) ===== -->
+    <dialog class="result" data-hud="result" aria-labelledby="result-title">
+      <p class="result-emoji" data-hud="result-emoji">🎉</p>
+      <h2 id="result-title" data-hud="result-title">Escaped!</h2>
+      <p data-hud="result-text"></p>
+      <p class="result-best" data-hud="result-best"></p>
+      <button type="button" class="action-btn btn-jungle" data-action="restart">↺ Play again</button>
+    </dialog>
+  </div>
+</BaseLayout>
+
+<script>
+  /**
+   * THE PAGE SCRIPT. Astro processes this <script>: it's TypeScript, bundled
+   * by Vite as a `type="module"` script, and deferred (runs after the HTML is
+   * parsed). Because it imports the SAME modules the islands import
+   * (stores/game.ts, lib/events.ts), Vite puts those in a shared chunk, so
+   * the page and all three islands use one copy of each store.
+   *
+   * No framework here: just DOM APIs. This is the "container" side of the
+   * island <-> container communication.
+   */
+  import type { GameConfig } from '../config';
+  import { gameEvents } from '../lib/events';
+  import { initGame } from '../lib/game';
+  import type { GameController, KeyValueStorage } from '../lib/game';
+  import { parseSeed } from '../lib/rng';
+  import type { GameEvent, GameEventType, GameState, GameStatus } from '../lib/types';
+  import {
+    $aliveCount,
+    $bestRun,
+    $day,
+    $daysOfFood,
+    $food,
+    $game,
+    $raftPct,
+    $status,
+    $survivors,
+    $wood,
+  } from '../stores/game';
+
+  // ---------- DOM helpers ----------
+
+  const root: HTMLElement = document.querySelector<HTMLElement>('[data-game]') ?? document.body;
+
+  /** Finds a [data-hud="name"] element; fails loudly if the markup changed. */
+  const hud = <T extends HTMLElement = HTMLElement>(name: string): T => {
+    const el: T | null = root.querySelector<T>(`[data-hud="${name}"]`);
+    if (el === null) throw new Error(`Missing [data-hud="${name}"] in index.astro`);
+    return el;
+  };
+
+  const setText = (name: string, value: string | number): void => {
+    hud(name).textContent = String(value);
+  };
+
+  // ---------- start the game (exactly once) ----------
+
+  /** localStorage can throw (privacy modes), so access it defensively. */
+  const safeStorage = (): KeyValueStorage | null => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  };
+
+  // Build-time config arrives via a data attribute. (`define:vars` would also
+  // work, but it turns the script into an inline, un-bundled one that can't
+  // `import` modules.)
+  const config: GameConfig = JSON.parse(root.dataset.config ?? '{}') as GameConfig;
+  const game: GameController = initGame({
+    config,
+    seed: parseSeed(window.location.search), // URL state: ?seed=123
+    storage: safeStorage(),
+  });
+
+  // ---------- helpers used by the subscriptions below ----------
+  // These must be defined BEFORE any `store.subscribe(...)`: nanostores calls
+  // a new subscriber immediately, and a `const` arrow function can't be
+  // called before its line has run (temporal dead zone -> ReferenceError).
+
+  // the day progress bar
+
+  /** Restarts the CSS animation: remove the class, force a reflow, re-add it. */
+  const restartDayBar = (): void => {
+    const bar: HTMLElement = hud('day-bar');
+    bar.classList.remove('running');
+    void bar.offsetWidth; // reading layout flushes styles so the animation restarts
+    bar.classList.add('running');
+  };
+
+  // event log
+
+  const ICONS: Record<GameEventType, string> = {
+    storm: '🌊',
+    crate: '📦',
+    fever: '🤒',
+    termites: '🐜',
+    calm: '☀️',
+    castaway: '🧍',
+    hunger: '😩',
+    death: '💀',
+    won: '🎉',
+    lost: '☠️',
+    restart: '🔄',
+  };
+  const GOOD: readonly GameEventType[] = ['crate', 'calm', 'castaway', 'won'];
+  const MAX_LOG: number = 40;
+
+  const addLog = (icon: string, text: string, kind: string, day?: number): void => {
+    const log: HTMLElement = hud('log');
+    const item: HTMLLIElement = document.createElement('li');
+    item.className = `log-entry ${kind}`;
+    // textContent (never innerHTML) so event text can't inject markup.
+    item.textContent = day === undefined ? `${icon} ${text}` : `${icon} Day ${day}: ${text}`;
+    log.prepend(item);
+    while (log.children.length > MAX_LOG) log.lastElementChild?.remove();
+  };
+
+  const updateSeed = (): void => {
+    setText('seed', game.seed());
+    hud<HTMLAnchorElement>('seed-link').href = `?seed=${game.seed()}`;
+  };
+  updateSeed();
+
+  // result dialog
+
+  const dialog: HTMLDialogElement = hud<HTMLDialogElement>('result');
+
+  const showResult = (state: GameState): void => {
+    const won: boolean = state.status === 'won';
+    const alive: number = $aliveCount.get();
+    setText('result-emoji', won ? '🎉' : state.lostReason === 'monsoon' ? '🌧️' : '☠️');
+    setText('result-title', won ? 'You escaped!' : 'Game over');
+    setText(
+      'result-text',
+      won
+        ? `The raft pushes off on day ${state.day} with ${alive} survivor(s) aboard.`
+        : state.lostReason === 'monsoon'
+          ? `The monsoon arrived on day ${state.day}. The raft was ${$raftPct.get()}% done.`
+          : `Nobody survived to day ${state.day + 1}. Food is everything.`,
+    );
+    const best: number | null = $bestRun.get();
+    setText('result-best', best === null ? '' : `Best escape so far: day ${best}`);
+    // showModal(): the dialog traps focus and is announced to screen readers.
+    if (!dialog.open) dialog.showModal();
+  };
+
+  const closeResult = (): void => {
+    if (dialog.open) dialog.close();
+  };
+
+  // ---------- container -> islands: controls ----------
+
+  const toggleButton: HTMLButtonElement = hud<HTMLButtonElement>('toggle');
+
+  const togglePlay = (): void => {
+    if ($status.get() === 'playing') game.pause();
+    else game.play();
+  };
+
+  const restart = (): void => {
+    game.restart();
+  };
+
+  toggleButton.addEventListener('click', togglePlay);
+  root.querySelectorAll<HTMLButtonElement>('[data-action="restart"]').forEach((button: HTMLButtonElement): void => {
+    button.addEventListener('click', restart);
+  });
+
+  // Keyboard shortcuts (ignored while typing or when a button has focus, so
+  // Space still "clicks" a focused button the normal way).
+  document.addEventListener('keydown', (event: KeyboardEvent): void => {
+    const target: EventTarget | null = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLButtonElement) return;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      togglePlay();
+    } else if (event.key === 'r' || event.key === 'R') {
+      restart();
+    }
+  });
+
+  // Auto-pause when the tab is hidden: no starving while you check email.
+  document.addEventListener('visibilitychange', (): void => {
+    if (document.hidden && $status.get() === 'playing') {
+      game.pause();
+      addLog('⏸️', 'Paused while you were away.', 'system');
+    }
+  });
+
+  // ---------- islands -> container: live HUD ----------
+  // Each subscription touches only its own DOM node: fine-grained updates
+  // without a framework. `subscribe` also fires once immediately.
+
+  $day.subscribe((day: number): void => {
+    setText('day', day);
+    const daysLeft: number = config.daysToEscape - day + 1;
+    hud('day-box').classList.toggle('danger', daysLeft <= 5);
+    restartDayBar();
+  });
+
+  $food.subscribe((food: number): void => setText('food', food));
+  $daysOfFood.subscribe((days: number): void => {
+    hud('food-box').classList.toggle('danger', days < 1);
+    hud('food-box').classList.toggle('warn', days >= 1 && days < 3);
+  });
+  $wood.subscribe((wood: number): void => setText('wood', wood));
+  $raftPct.subscribe((pct: number): void => setText('raft', pct));
+  $aliveCount.subscribe((alive: number): void => {
+    setText('alive', alive);
+    hud('alive-box').classList.toggle('danger', alive < $survivors.get().length);
+  });
+  $survivors.subscribe((list): void => setText('crew', list.length));
+  $bestRun.subscribe((best: number | null): void => {
+    setText('best', best === null ? 'none yet' : `day ${best}`);
+  });
+
+  const STATUS_TEXT: Record<GameStatus, string> = {
+    ready: 'Assign jobs, then press Play',
+    playing: 'Surviving…',
+    paused: 'Paused',
+    won: 'Escaped! 🎉',
+    lost: 'Lost at sea ☠️',
+  };
+
+  $status.subscribe((status: GameStatus): void => {
+    // One data attribute drives a lot of CSS (see the styles below).
+    root.dataset.status = status;
+    setText('status', STATUS_TEXT[status]);
+    toggleButton.textContent = status === 'playing' ? '⏸ Pause' : status === 'paused' ? '▶ Resume' : '▶ Play';
+    toggleButton.disabled = status === 'won' || status === 'lost';
+    if (status === 'playing') restartDayBar(); // the clock restarts a full day on resume
+    if (status === 'won' || status === 'lost') showResult($game.get());
+    else closeResult();
+  });
+
+  // ---------- islands -> container: event log ----------
+
+  gameEvents.subscribe((event: GameEvent): void => {
+    if (event.type === 'restart') {
+      hud('log').replaceChildren();
+      updateSeed();
+      addLog(ICONS.restart, event.message, 'system');
+      return;
+    }
+    const kind: string = GOOD.includes(event.type) ? 'good' : 'bad';
+    addLog(ICONS[event.type], event.message, kind, event.day);
+    // A quick flash of the whole page for big moments.
+    if (event.type === 'storm' || event.type === 'death') {
+      root.classList.remove('flash');
+      void root.offsetWidth;
+      root.classList.add('flash');
+    }
+  });
+
+</script>
+
+<style is:global>
+  /* is:global because these rules target the page shell around the islands. */
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--font-body);
+    background:
+      radial-gradient(ellipse at 50% -20%, #fff6d6 0%, transparent 55%),
+      linear-gradient(180deg, #8fd3e8 0%, #4bb3d0 45%, #1f7f9c 100%) fixed;
+  }
+</style>
+
+<style>
+  /* Scoped (default): Astro adds a data attribute so these only hit this page. */
+  .page {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: clamp(0.75rem, 2.5vw, 1.5rem);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .title-bar h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 5vw, 3rem);
+    color: #fff;
+    text-shadow: 0 3px 0 var(--ocean), 0 6px 14px rgb(0 0 0 / 0.25);
+  }
+  .tagline {
+    margin: 0.25rem 0 0;
+    color: #0b3747; /* dark ocean: readable on the pale sky at the top */
+    font-size: clamp(0.95rem, 2vw, 1.1rem);
+  }
+
+  /* ---------- HUD ---------- */
+  .hud {
+    position: sticky;
+    top: 0.5rem;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.75rem 1rem;
+    align-items: center;
+    padding: 0.75rem 1rem 1rem;
+    border-radius: var(--radius);
+    background: rgb(21 94 120 / 0.92);
+    backdrop-filter: blur(6px);
+    color: #fff;
+    box-shadow: var(--shadow);
+  }
+  .hud-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .hud-stat {
+    min-width: 4.8rem;
+    padding: 0.35rem 0.7rem;
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.12);
+    border: 2px solid transparent;
+    display: flex;
+    flex-direction: column;
+    transition: background-color 300ms ease, border-color 300ms ease;
+  }
+  .hud-stat.warn { border-color: var(--sun); }
+  .hud-stat.danger { border-color: var(--coral); background: rgb(226 85 63 / 0.35); }
+  .hud-label { font-size: 0.75rem; opacity: 0.85; }
+  .hud-value {
+    font: 800 1.4rem var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-value small { font-size: 0.8rem; opacity: 0.75; }
+
+  .hud-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+  }
+  .status-chip {
+    margin: 0;
+    font-weight: 700;
+    font-size: 0.9rem;
+  }
+  .buttons { display: flex; gap: 0.5rem; }
+  .control { min-width: 7.5rem; }
+  .control.secondary { --btn-color: #3b4b55; --btn-shadow: #1c262c; }
+
+  .day-bar {
+    grid-column: 1 / -1;
+    height: 6px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.2);
+    overflow: hidden;
+  }
+  .day-bar-fill {
+    height: 100%;
+    background: var(--sun);
+    transform-origin: left;
+    transform: scaleX(0);
+  }
+  .day-bar-fill.running { animation: day-progress var(--day-ms) linear; }
+  /* Paused/over: freeze the bar. Driven only by the data-status attribute. */
+  .page:not([data-status='playing']) .day-bar-fill { animation-play-state: paused; }
+  .page[data-status='ready'] .day-bar-fill { animation: none; }
+
+  @keyframes day-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+
+  /* Gentle pulse on Play so first-time players know what to press. */
+  .page[data-status='ready'] [data-action='toggle'] { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse {
+    50% { transform: scale(1.06); }
+  }
+
+  /* ---------- how to play ---------- */
+  .how-to {
+    background: rgb(255 255 255 / 0.85);
+    border-radius: var(--radius);
+    padding: 0.6rem 1rem;
+    font-size: 0.9rem;
+  }
+  .how-to summary { cursor: pointer; font-weight: 700; }
+  .how-to ul { margin: 0.5rem 0 0.2rem; padding-left: 1.2rem; display: grid; gap: 0.25rem; }
+  kbd {
+    padding: 0 0.35rem;
+    border-radius: 4px;
+    border: 1px solid #bbb;
+    background: #fff;
+    font-size: 0.8rem;
+  }
+
+  /* ---------- islands grid ---------- */
+  .islands {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+    /* Phone: one column, in DOM order (Forest, Farm, Harbor). */
+    grid-template-columns: 1fr;
+  }
+  /* Tablet: Forest full width on top, Farm and Harbor side by side. */
+  @media (min-width: 720px) {
+    .islands { grid-template-columns: 1fr 1fr; }
+    .islands > :global(astro-island:first-child) { grid-column: 1 / -1; }
+  }
+  /* Desktop: three islands side by side, Forest a bit wider. */
+  @media (min-width: 1100px) {
+    .islands { grid-template-columns: 1.35fr 1fr 1fr; }
+    .islands > :global(astro-island:first-child) { grid-column: auto; }
+  }
+  /* <astro-island> wrappers are inline by default; make them grid items that stretch. */
+  .islands > :global(astro-island) { display: block; min-width: 0; }
+
+  /* While not playing, island action buttons are disabled by the islands
+     themselves (they read $status). The page only dims the world when over. */
+  .page[data-status='won'] .islands,
+  .page[data-status='lost'] .islands { filter: saturate(0.6); }
+
+  /* ---------- event log ---------- */
+  .log-card {
+    background: var(--sand);
+    border: 3px solid var(--sand-dark);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 0.9rem 1.1rem;
+  }
+  .log-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+  }
+  .log-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.2rem; }
+  .meta { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
+  .meta a { color: var(--ocean); font-weight: 700; }
+  .log {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    max-height: 13rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  /* :global because entries are created by the script, after Astro scoped the markup. */
+  .log :global(.log-entry) {
+    padding: 0.35rem 0.6rem;
+    border-radius: 10px;
+    background: #fffaf0;
+    border-left: 5px solid var(--sand-dark);
+    font-size: 0.9rem;
+    animation: slide-in 300ms ease;
+  }
+  .log :global(.log-entry.good) { border-left-color: var(--jungle-light); }
+  .log :global(.log-entry.bad) { border-left-color: var(--coral); }
+  .log :global(.log-entry.system) { border-left-color: var(--ocean-light); color: var(--ink-soft); }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateY(-6px); }
+  }
+
+  /* ---------- whole-page flash for storms and deaths ---------- */
+  .page.flash { animation: flash 500ms ease; }
+  @keyframes flash {
+    30% { filter: brightness(0.75) saturate(0.6); }
+  }
+
+  /* ---------- result dialog ---------- */
+  .result {
+    border: none;
+    border-radius: var(--radius);
+    padding: 1.5rem 2rem;
+    max-width: min(26rem, 90vw);
+    text-align: center;
+    background: var(--sand);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+  }
+  .result::backdrop { background: rgb(10 40 55 / 0.55); backdrop-filter: blur(2px); }
+  .result-emoji { font-size: 3.5rem; margin: 0; }
+  .result h2 { font-family: var(--font-display); margin: 0.25rem 0; font-size: 1.8rem; }
+  .result-best { color: var(--ink-soft); font-weight: 600; }
+  .result .action-btn { width: 100%; }
+
+  /* ---------- phone tweaks ---------- */
+  @media (max-width: 640px) {
+    .hud { grid-template-columns: 1fr; top: 0.25rem; padding: 0.6rem 0.7rem 0.8rem; }
+    .hud-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
+    .hud-stat { min-width: 0; padding: 0.25rem 0.35rem; align-items: center; }
+    .hud-label { font-size: 0.65rem; white-space: nowrap; }
+    .hud-value { font-size: 1.05rem; }
+    .hud-controls { flex-direction: row; align-items: center; justify-content: space-between; }
+    .control { min-width: 0; padding: 0.6rem 0.9rem; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page[data-status='ready'] [data-action='toggle'],
+    .page.flash { animation: none; }
+  }
+</style>

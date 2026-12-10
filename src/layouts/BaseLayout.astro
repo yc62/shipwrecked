@@ -1,0 +1,28 @@
+---
+/**
+ * The HTML shell: <head>, fonts and global CSS. It ships ZERO JavaScript;
+ * a layout is pure server-rendered markup.
+ */
+import '../styles/theme.css';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description }: Props = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#155e78" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
