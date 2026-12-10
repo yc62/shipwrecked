@@ -97,7 +97,17 @@ const daySeconds: number = config.dayLengthMs / 1000;
 
       <!-- Fills up once per in-game day; frozen while paused (pure CSS). -->
       <div class="day-bar" aria-hidden="true"><div class="day-bar-fill" data-hud="day-bar"></div></div>
+
+      <!-- Phones/tablets: islands are stacked, so offer one-tap jumps between them. -->
+      <nav class="island-nav" aria-label="Jump to an island">
+        <a href="#forest-title">🌲 Forest</a>
+        <a href="#farm-title">🌴 Farm</a>
+        <a href="#harbor-title">⚓ Harbor</a>
+      </nav>
     </section>
+
+    <!-- Pop-up toasts for big events. aria-hidden: the log already announces them. -->
+    <div class="toasts" data-hud="toasts" aria-hidden="true"></div>
 
     <details class="how-to">
       <summary>How to play</summary>
@@ -265,6 +275,22 @@ const daySeconds: number = config.dayLengthMs / 1000;
     while (log.children.length > MAX_LOG) log.lastElementChild?.remove();
   };
 
+  // event toasts: the log can be off-screen (especially on phones), so big
+  // events also pop up briefly where you can't miss them.
+  const TOAST_TYPES: readonly GameEventType[] = ['storm', 'crate', 'fever', 'termites', 'calm', 'castaway', 'death'];
+  const MAX_TOASTS: number = 3;
+
+  const showToast = (icon: string, text: string, kind: string): void => {
+    const stack: HTMLElement = hud('toasts');
+    const toast: HTMLDivElement = document.createElement('div');
+    toast.className = `toast ${kind}`;
+    toast.textContent = `${icon} ${text}`;
+    stack.append(toast);
+    while (stack.children.length > MAX_TOASTS) stack.firstElementChild?.remove();
+    window.setTimeout((): void => toast.classList.add('leaving'), 2600);
+    window.setTimeout((): void => toast.remove(), 3000);
+  };
+
   const updateSeed = (): void => {
     setText('seed', game.seed());
     hud<HTMLAnchorElement>('seed-link').href = `?seed=${game.seed()}`;
@@ -388,12 +414,14 @@ const daySeconds: number = config.dayLengthMs / 1000;
   gameEvents.subscribe((event: GameEvent): void => {
     if (event.type === 'restart') {
       hud('log').replaceChildren();
+      hud('toasts').replaceChildren();
       updateSeed();
       addLog(ICONS.restart, event.message, 'system');
       return;
     }
     const kind: string = GOOD.includes(event.type) ? 'good' : 'bad';
     addLog(ICONS[event.type], event.message, kind, event.day);
+    if (TOAST_TYPES.includes(event.type)) showToast(ICONS[event.type], event.message, kind);
     // A quick flash of the whole page for big moments.
     if (event.type === 'storm' || event.type === 'death') {
       root.classList.remove('flash');
@@ -523,6 +551,59 @@ const daySeconds: number = config.dayLengthMs / 1000;
   .page[data-status='ready'] [data-action='toggle'] { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse {
     50% { transform: scale(1.06); }
+  }
+
+  /* ---------- island jump nav (hidden on wide screens) ---------- */
+  .island-nav {
+    grid-column: 1 / -1;
+    display: none;
+    gap: 0.4rem;
+  }
+  .island-nav a {
+    flex: 1;
+    text-align: center;
+    padding: 0.3rem 0.4rem;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.14);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .island-nav a:hover,
+  .island-nav a:focus-visible { background: rgb(255 255 255 / 0.28); }
+  @media (max-width: 1099px) {
+    .island-nav { display: flex; }
+  }
+
+  /* ---------- toasts ---------- */
+  .toasts {
+    position: fixed;
+    left: 50%;
+    bottom: 1rem;
+    transform: translateX(-50%);
+    z-index: 20;
+    width: min(26rem, calc(100vw - 1.5rem));
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    pointer-events: none;
+  }
+  .toasts :global(.toast) {
+    padding: 0.7rem 1rem;
+    border-radius: 14px;
+    font-weight: 700;
+    color: #fff;
+    background: #3b4b55;
+    box-shadow: var(--shadow);
+    animation: toast-in 250ms ease-out;
+    transition: opacity 400ms ease, transform 400ms ease;
+  }
+  .toasts :global(.toast.good) { background: var(--jungle); }
+  .toasts :global(.toast.bad) { background: #b23a26; }
+  .toasts :global(.toast.leaving) { opacity: 0; transform: translateY(8px); }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(12px) scale(0.96); }
   }
 
   /* ---------- how to play ---------- */

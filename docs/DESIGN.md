@@ -5,7 +5,7 @@
 ## Pitch
 Four castaways wash ashore across three islands. The monsoon arrives on **day 40**. Keep everyone fed, cut wood, and finish the raft before the sea closes.
 
-## Core loop (1 day = 5 real seconds)
+## Core loop (1 day = 6 real seconds)
 1. **Plan** while paused: assign each survivor a job.
 2. **Play**: days tick. Survivors work automatically; everyone eats.
 3. **React**: each island has one manual action (2 clicks/day). Random events hit; re-assign to respond.
@@ -58,7 +58,7 @@ From day 4, 30% chance per day of one event. Seeded RNG: `?seed=123` replays a r
 
 | Bot | Plays like | Win rate | Avg. win day |
 |---|---|---|---|
-| attentive | feeds the camp, clicks every day | ~93% | ~32 (≈ 2:40) |
+| attentive | feeds the camp, clicks every day | ~93% | ~32 (≈ 3:10) |
 | sloppy | same, but clicks every other day | ~43% | ~36 |
 | no clicks | never presses island buttons | ~0% | — |
 | greedy | never assigns a forager | ~1% | — |
@@ -68,6 +68,14 @@ Why these numbers: 4 survivors eat 8/day; a forager makes 5 and Gather adds 2, s
 Two balance bugs found by the bots and fixed:
 1. When every *fed* survivor healed, "weakest eats first" made half rations sustainable forever. Now healing needs a full camp meal.
 2. With cheap food, two survivors fed by clicks built almost as fast as four. Fixed by doubling food cost (2/day, forager 5) and adding "too weak to work".
+
+Real-time check (phase 5): a bot playing the production build through the actual UI won seed 3 on day 33 in 3:18.
+
+## Player guidance (phase 5 polish)
+- Forest hint: "Start here: give each survivor a job" on day 1, then "N survivors resting" if anyone is idle.
+- Farm warning when nobody forages and food is falling.
+- Harbor pace line: raft needed per day vs. what builders + Hammer can make.
+- Toasts for big events (the log may be off-screen on phones), plus island jump links in the HUD on narrow screens.
 
 ## State placement
 - **Local component state:** animation flags, hover, transient UI.

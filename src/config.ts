@@ -64,13 +64,13 @@ export interface GameConfig {
 
 /**
  * Default tuning, chosen with the balance bots in src/lib/balance.test.ts:
- * a perfect bot wins ~93% (avg. day ~32 = about 2:40), a bot that clicks half
+ * a perfect bot wins ~93% (avg. day ~32 x 6 s = about 3:10), a bot that clicks half
  * as often wins ~43%, and bots that skip food or skip clicking almost never
  * win. See docs/DESIGN.md for the reasoning.
  * `as const satisfies` keeps the literal values while still checking the shape.
  */
 export const DEFAULT_CONFIG = {
-  dayLengthMs: 5000,
+  dayLengthMs: 6000,
   daysToEscape: 40,
 
   startingFood: 16,

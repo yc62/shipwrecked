@@ -3,6 +3,9 @@
  * The HTML shell: <head>, fonts and global CSS. It ships ZERO JavaScript;
  * a layout is pure server-rendered markup.
  */
+// Self-hosted font: Vite copies the .woff2 files into dist/, so there's no
+// request to Google Fonts (faster, works offline, no third-party tracking).
+import '@fontsource-variable/fredoka';
 import '../styles/theme.css';
 
 interface Props {

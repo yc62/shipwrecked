@@ -75,6 +75,8 @@
     raftPerDay: string;
     daysLeft: string;
     monsoonClass: string;
+    paceText: string;
+    paceClass: string;
     sailing: boolean;
     canHammer: boolean;
     hammerHint: string;
@@ -89,6 +91,8 @@
     raftPerDay: '…',
     daysLeft: '…',
     monsoonClass: '',
+    paceText: '…',
+    paceClass: '',
     sailing: false,
     canHammer: false,
     hammerHint: 'Loading the harbor…',
@@ -99,6 +103,12 @@
     const daysLeft: number = Math.max(0, config.daysToEscape - day.current + 1);
     const hasWood: boolean = wood.current >= config.hammerWood;
     const swings: number = clicksLeft.current.hammer;
+    // Pace check: raft still needed per remaining day vs. what builders plus
+    // daily Hammer clicks can manage. Turns the deadline into a readable goal.
+    const remaining: number = Math.max(0, config.raftGoal - raft.current);
+    const needed: number = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : remaining;
+    const pace: number = raftPerDay.current + config.clicksPerDay * config.hammerWood;
+    const onPace: boolean = pace >= needed;
     return {
       raft: String(raft.current),
       raftPct: raftPct.current,
@@ -108,6 +118,8 @@
       raftPerDay: String(raftPerDay.current),
       daysLeft: String(daysLeft),
       monsoonClass: daysLeft <= 5 ? 'danger' : daysLeft <= 12 ? 'warn' : '',
+      paceText: remaining === 0 ? 'Raft complete!' : `need ~${needed}/day, making ~${pace}/day ${onPace ? '✅' : '⚠️'}`,
+      paceClass: remaining === 0 || onPace ? 'good' : 'danger',
       sailing: status.current === 'won',
       canHammer: isPlaying.current && swings > 0 && hasWood,
       hammerHint: !isPlaying.current
@@ -192,6 +204,9 @@
     <span class="stat">🪵 {view.wood} <small>wood</small></span>
     <span class="stat">🔨 {view.builders} <small>builder(s), ~{view.raftPerDay} raft/day</small></span>
     <span class="stat {view.monsoonClass}">🌧️ {view.daysLeft} <small>day(s) to monsoon</small></span>
+    <span class="stat {view.paceClass}" title="Raft needed per day to beat the monsoon, vs. builders + Hammer clicks">
+      📈 <small>{view.paceText}</small>
+    </span>
   </div>
 
   <div class="action-wrap">

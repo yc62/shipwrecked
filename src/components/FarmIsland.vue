@@ -81,6 +81,8 @@ interface FarmView {
   eaten: string;
   canGather: boolean;
   gatherHint: string;
+  /** Empty string = no warning. */
+  forageWarning: string;
 }
 
 const PLACEHOLDER: FarmView = {
@@ -94,6 +96,7 @@ const PLACEHOLDER: FarmView = {
   eaten: '…',
   canGather: false,
   gatherHint: 'Loading the farm…',
+  forageWarning: '',
 };
 
 // Vue computed: re-evaluated only when a ref it reads changes.
@@ -111,6 +114,10 @@ const view: ComputedRef<FarmView> = computed((): FarmView => {
     foragers: String(workers.value.forager),
     eaten: String(foodPerDay.value),
     canGather: isPlaying.value && gatherLeft > 0,
+    forageWarning:
+      workers.value.forager === 0 && foodBalance.value < 0
+        ? 'Nobody is foraging! Give someone the 🍌 Food job in the Forest.'
+        : '',
     gatherHint: !isPlaying.value
       ? 'Press Play to start working'
       : gatherLeft > 0
@@ -201,6 +208,7 @@ onUnmounted((): void => {
       − 🍽️ {{ view.eaten }} eaten
     </p>
 
+    <p class="warning" v-show="view.forageWarning !== ''">{{ view.forageWarning }}</p>
     <p class="alarm" v-show="hungerAlarm" role="status">😩 Someone went to bed hungry!</p>
 
     <div class="action-wrap">
@@ -251,6 +259,15 @@ onUnmounted((): void => {
 
 .ledger { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
 .alarm { margin: 0; font-weight: 700; color: #8f2414; }
+.warning {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: #fff1cf;
+  border: 2px dashed var(--sun);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
 
 .action-wrap { position: relative; display: flex; flex-direction: column; gap: 0.35rem; margin-top: auto; }
 .float-text {

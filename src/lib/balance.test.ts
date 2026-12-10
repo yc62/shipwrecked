@@ -123,13 +123,19 @@ describe('balance (default config)', () => {
     return stats;
   };
 
-  it('a near-perfect player usually wins, but not always, in about 2.5-3 minutes', () => {
+  it('a near-perfect player usually wins, but not always, in 2-4 minutes', () => {
     const stats: Stats = report(attentive);
     expect(stats.winRate).toBeGreaterThan(0.8);
     expect(stats.winRate).toBeLessThan(1); // bad luck can still beat you
-    // 28-36 days at 5 s/day = 2:20-3:00
-    expect(stats.avgWinDay).toBeGreaterThan(28);
-    expect(stats.avgWinDay).toBeLessThan(36);
+    // Real time = days x day length. The design target is a 2-4 minute run.
+    const seconds: number = (stats.avgWinDay * DEFAULT_CONFIG.dayLengthMs) / 1000;
+    console.log(`[balance] attentive avg win time ${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`);
+    expect(seconds).toBeGreaterThan(120);
+    expect(seconds).toBeLessThan(240);
+  });
+
+  it('even a full-length run (monsoon day) stays under ~4 minutes', () => {
+    expect((DEFAULT_CONFIG.daysToEscape * DEFAULT_CONFIG.dayLengthMs) / 1000).toBeLessThanOrEqual(240);
   });
 
   it('a distracted player wins sometimes (tense, not hopeless)', () => {

@@ -25,11 +25,12 @@ import { onGameEvent } from '../lib/events';
 import type { Unsubscribe } from '../lib/events';
 import { isAlive, isSick, isWeak } from '../lib/rules';
 import { JOBS } from '../lib/types';
-import type { ClickAction, GameEvent, Job, Survivor } from '../lib/types';
+import type { ClickAction, GameEvent, GameStatus, Job, Survivor } from '../lib/types';
 import {
   $canPlan,
   $clicksLeft,
   $isPlaying,
+  $status,
   $survivors,
   $wood,
   $workers,
@@ -137,6 +138,7 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
   const isPlaying: boolean = useStore($isPlaying);
   const canPlan: boolean = useStore($canPlan);
   const workers: Record<Job, number> = useStore($workers);
+  const status: GameStatus = useStore($status);
 
   // --- local component state (only this island cares) ---
   const [highlights, setHighlights] = useState<Record<number, Highlight>>({});
@@ -198,6 +200,15 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
   const canChop: boolean = isPlaying && clicksLeft.chop > 0;
   const chopHint: string = !isPlaying ? 'Press Play to start working' : clicksLeft.chop > 0 ? `${clicksLeft.chop} swing(s) left today` : 'Arms are tired. More tomorrow.';
   const aliveCount: number = survivors.filter(isAlive).length;
+  const restingCount: number = survivors.filter((s: Survivor): boolean => isAlive(s) && s.job === 'idle').length;
+
+  // Coaching hint: a first-time player's biggest question is "what do I do?"
+  const hint: string | null =
+    status === 'ready' && restingCount === aliveCount
+      ? '👇 Start here: give each survivor a job, then press Play.'
+      : canPlan && restingCount > 0
+        ? `💤 ${restingCount} survivor(s) resting. They still eat!`
+        : null;
 
   return (
     <section className="island-card forest" aria-labelledby="forest-title">
@@ -215,6 +226,12 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
           <small>working of {aliveCount}</small>
         </span>
       </div>
+
+      {hint !== null && (
+        <p className={status === 'ready' ? 'hint pulse-hint' : 'hint'} role="status">
+          {hint}
+        </p>
+      )}
 
       <ul className="roster">
         {survivors.map(
@@ -276,6 +293,12 @@ const ForestIsland = ({ config }: ForestProps): JSX.Element => {
         .forest .job.selected { border-color: var(--jungle); background: #dff0d8; box-shadow: inset 0 -3px 0 var(--jungle-light); }
         .forest .job:disabled { cursor: not-allowed; opacity: 0.6; }
         .forest .job:focus-visible { outline: 3px solid var(--sun); outline-offset: 1px; }
+        .forest .hint {
+          margin: 0; padding: 0.5rem 0.75rem; border-radius: 12px;
+          background: #fff1cf; border: 2px dashed var(--sun); font-weight: 700; font-size: 0.9rem;
+        }
+        .forest .pulse-hint { animation: pop 1.6s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) { .forest .pulse-hint { animation: none; } }
         .forest .action-wrap { position: relative; display: flex; flex-direction: column; gap: 0.35rem; }
         .forest .float-text {
           position: absolute; left: 50%; top: 0; pointer-events: none;

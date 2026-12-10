@@ -3,6 +3,14 @@
  * Islands use these classes and variables so React, Vue and Svelte look like
  * ONE game. Each island keeps only its own special effects in local styles.
  */
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
 :root {
   --sand: #f7e9c6;
   --sand-dark: #e9d29c;
@@ -20,7 +28,7 @@
 
   --radius: 18px;
   --shadow: 0 6px 0 rgb(0 0 0 / 0.18), 0 12px 24px rgb(0 0 0 / 0.15);
-  --font-display: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Fredoka Variable', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
   --font-body: system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -40,6 +48,8 @@
 }
 
 .island-card h2 {
+  /* Jump links land below the sticky HUD instead of under it. */
+  scroll-margin-top: 12rem;
   margin: 0;
   font-family: var(--font-display);
   font-size: 1.35rem;
