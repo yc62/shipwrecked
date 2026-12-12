@@ -1,6 +1,6 @@
 # 🏝️ Shipwrecked
 
-**Live game:** https://YOUR-PROJECT.vercel.app  <!-- TODO: replace with your Vercel URL after deploying -->
+**Live game:** https://island-survival-wheat.vercel.app
 
 ## Build and run locally
 
