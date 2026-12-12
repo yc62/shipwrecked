@@ -95,7 +95,7 @@ Pick **one** for the README. Quote it, explain it line by line, and say what you
 | The hydration gate | `FarmIsland.vue` **58–107** | No more "Hydration class mismatch" warnings after scrolling to the Farm mid-game. |
 | The end-of-day report (snapshot, compare, reset on restart) | `index.astro` **290–313**, **410–420** | `src/lib/report.test.ts`; in the browser, restarting mid-day logs no stray summary. |
 | The shared refill bar (one store flag + a CSS animation driven by a class and a CSS variable) | `src/stores/game.ts` **129–146**, `src/styles/theme.css` **163–188**, `ForestIsland.tsx` **233–242** | `stores/game.test.ts`: a click on one island blocks the others until the refill ends; in the browser all three bars fill at once. |
-| `restartDayBar`'s `void bar.offsetWidth` reflow trick | `index.astro` **243–248** | The day bar restarts every day and on resume (watched in the browser). |
+| `restartDayBar`'s `void bar.offsetWidth` reflow trick | `index.astro` **243–248** | The day bar restarts at the start of every day (watched in the browser). |
 | The mulberry32 random generator | `src/lib/rng.ts` **16–25** | `src/lib/rng.test.ts` **6–22**: the same seed gives the same sequence, and values stay in [0, 1). |
 | `instance ??= ...` (singleton) | `src/lib/game.ts` **172–178** | The `initGame` test "starts only once" (`src/lib/game.test.ts` **173–180**). |
 
